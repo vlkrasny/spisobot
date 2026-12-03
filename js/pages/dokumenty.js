@@ -1,0 +1,272 @@
+/* Dokumenty: seznam, detail, akce nad dokumentem. */
+(function (E) {
+  "use strict";
+  const U = E.util, h = U.h, st = E.store, D = E.domain, UI = E.ui, R = E.rbac, C = E.common;
+  const ic = (n) => E.icon(n);
+
+  function kdoSubjekt(d) {
+    if (d.smer === "vlastni") return "Vlastní úřad";
+    const o = D.osoba(d.smer === "odchozi" ? d.adresatId : d.odesilatelId);
+    return o ? D.osobaNazev(o) : "–";
+  }
+
+  function whyNot(d, action) {
+    const sp = d.spisId ? D.spis(d.spisId) : null;
+    if (!R.can("doc.edit")) return R.denyReason("doc.edit");
+    if (!R.isOwner(d) && st.ui.role !== "podatelna") return "Dokument může zpracovávat jeho zpracovatel (" + st.userName(d.zpracovatelId) + ") nebo správce.";
+    if (d.znepristupneno) return "Entita je znepřístupněna.";
+    if (d.stav === "znicena" || d.stav === "prenesena") return "Dokument byl vyřazen (zůstala pouze hlavička metadat).";
+    if (action === "edit" && d.stav === "uzavrena") return "Uzavřený dokument nelze upravovat.";
+    if (action === "vyridit" && d.stav !== "otevrena") return "Dokument není otevřený.";
+    if (action === "zrusit" && d.stav !== "vyrizena") return "Dokument není vyřízený.";
+    if ((action === "vyridit" || action === "zrusit") && sp && sp.stav !== "otevrena") return "Spis dokumentu není otevřený.";
+    if (action === "uzavrit") { if (sp) return "Dokument ve spisu se uzavírá uzavřením spisu."; if (d.stav !== "vyrizena") return "Uzavřít lze pouze vyřízený dokument."; }
+    if (action === "vlozit") { if (d.stav === "uzavrena") return "Uzavřený dokument nelze vložit do spisu."; }
+    if (action === "vyjmout") { if (sp && sp.stav === "uzavrena") return "Z uzavřeného spisu nelze dokumenty vyjímat (3.4.6)."; if (d.stav !== "otevrena") return "Vyřízený dokument nelze ze spisu vyjmout."; if (sp && sp.stav !== "otevrena") return "Spis je vyřízen."; }
+    return "";
+  }
+
+  function editDialog(d) {
+    const vec = h("textarea", { class: "textarea", rows: 3 }); vec.value = d.vec;
+    const lhuta = UI.dateIn({ value: d.lhutaVyrizeni || "" });
+    const druh = UI.select([{ v: "", l: "(bez druhu)" }].concat(st.state.druhy.map((x) => ({ v: x.id, l: x.nazev + " – " + D.rezimLabel(D.rezim(x.rezimId)) }))), d.druhId || "");
+    const instr = h("textarea", { class: "textarea", rows: 2 }); instr.value = d.instrukce || "";
+    const um = UI.input({ value: d.fyzickeUmisteni || "" });
+    const err = UI.errBox();
+    const body = [UI.field("Věc / popis dokumentu", vec, { req: true, err }), h("div", { class: "form-grid" }, UI.field("Druh dokumentu", druh, { help: "Druh může mít vlastní skartační režim, který se uplatní u dokumentu." }), UI.field("Lhůta k vyřízení", lhuta)), UI.field("Pokyn pro zpracovatele", instr), d.podoba === "analogova" ? UI.field("Fyzické umístění", um) : null];
+    UI.modal({ title: "Upravit metadata dokumentu " + d.cj, size: "wide", body, buttons: [{ label: "Zrušit", value: null }, { label: "Uložit", kind: "primary", icon: "save", onClick: () => {
+      if (!vec.value.trim()) { UI.setErr(vec, err, "Věcné shrnutí nesmí být prázdné."); vec.focus(); return false; }
+      const patch = { vec: vec.value.trim(), lhutaVyrizeni: lhuta.value || null, druhId: druh.value || null, instrukce: instr.value.trim() };
+      if (d.podoba === "analogova") patch.fyzickeUmisteni = um.value.trim();
+      const r = D.upravDoc(d.id, patch);
+      if (!UI.result(r, r.beze ? "Beze změny." : "Metadata byla uložena.")) return false;
+      C.reload();
+    } }] });
+  }
+
+  function predejDialog(d) {
+    const sel = UI.select(C.userOptions(["zpracovatel"]), d.zpracovatelId);
+    UI.modal({ title: "Předat dokument zpracovateli", size: "narrow", body: [h("p", null, h("strong", null, d.cj), " – ", d.vec), UI.field("Nový zpracovatel", sel)], buttons: [{ label: "Zrušit", value: null }, { label: "Předat", kind: "primary", icon: "send", onClick: () => { if (!UI.result(D.predejDokument(d.id, sel.value), "Dokument byl předán.")) return false; C.reload(); } }] });
+  }
+
+  /* Box „Komponenta / příloha“ na detailu dokumentu: připojení dalších souborů. */
+  function pridatBox(d) {
+    const why = whyNot(d, "edit");
+    const box = h("section", { class: "card card-pad stack" }, h("h3", { class: "h-md row" }, ic("paperclip"), "Komponenta / příloha"));
+    if (why) { box.appendChild(h("div", { class: "note" }, ic("info"), h("div", null, "Komponenty nelze přidat. " + why))); return box; }
+    const up = C.uploader({ id: "f-files-detail", demoName: "Priloha_" + U.fold(d.cj).replace(/[^a-z0-9]+/g, "_") + "_" });
+    const btn = UI.btn("Připojit k dokumentu", { icon: "upload", kind: "primary", onClick: () => {
+      if (up.check(true)) { up.dz.focus(); return; }
+      const r = D.pridejKomponenty(d.id, up.files.map((f) => ({ nazev: f.nazev, format: f.format, velikost: f.velikost, hash: f.hash })));
+      if (UI.result(r, "Připojeno komponent: " + (r.pridano || 0) + ".")) C.reload();
+    } });
+    up.nodes.forEach((n) => box.appendChild(n));
+    box.appendChild(h("div", { class: "row" }, btn));
+    return box;
+  }
+
+  let docTab = { id: null, tab: "meta" };
+
+  function detail(d) {
+    const hidden = R.hidden(d);
+    const spis = d.spisId ? D.spis(d.spisId) : null;
+    const rv = D.rezimView(d);
+    const wrap = h("div");
+    const header = h("div", { style: { padding: "var(--sp-lg)" } },
+      h("div", { class: "row" }, h("span", { class: "link mono" }, d.cj), UI.stavBadge(d), UI.extraBadges(d)),
+      h("h2", { class: "h-md", style: { margin: "4px 0 12px" } }, hidden ? "Entita byla zničena" : d.vec));
+    wrap.appendChild(header);
+    if (hidden) {
+      wrap.appendChild(h("div", { style: { padding: "0 var(--sp-lg) var(--sp-lg)" } }, UI.banner("info", "Zůstala pouze hlavička metadat", "Obsah entity již není běžným uživatelům dostupný (7.2.14)."), h("div", { style: { marginTop: "var(--sp-md)" } }, UI.kv([["Číslo jednací", d.cj], ["Identifikátor (JID)", d.jid], ["Stav", "Zničený"]]))));
+      return wrap;
+    }
+    const acc = R.access(d);
+    const acts = h("div", { class: "row", style: { marginTop: "-4px" } });
+    const add = (label, icon, action, fn, kind) => { const why = action ? whyNot(d, action) : ""; acts.appendChild(UI.btn(label, { icon, kind: kind || "ghost", sm: true, disabled: !!why, title: why, onClick: fn })); };
+    add("Upravit", "pencil", "edit", () => editDialog(d), "primary");
+    if (d.stav === "vyrizena" && !d.spisId) { add("Zrušit vyřízení", "rotate", "zrusit", () => act(D.zrusVyrizeniDoc(d.id), "Vyřízení bylo zrušeno.")); }
+    else if (d.stav === "vyrizena" && d.spisId) add("Zrušit vyřízení", "rotate", "zrusit", () => act(D.zrusVyrizeniDoc(d.id), "Vyřízení bylo zrušeno."));
+    else add("Vyřídit", "checkCircle", "vyridit", () => act(D.vyridDoc(d.id), "Dokument byl vyřízen."));
+    add("Uzavřít", "lock", "uzavrit", async () => { if (await UI.confirm({ title: "Uzavřít dokument", text: "Uzavřením se metadata dokumentu zafixují a spustí se skartační lhůta (" + rv.label + ").", okLabel: "Uzavřít", icon: "lock" })) act(D.uzavriDoc(d.id), "Dokument byl uzavřen."); });
+    if (spis) add("Vyjmout ze spisu", "minusCircle", "vyjmout", async () => { if (await UI.confirm({ title: "Vyjmout dokument ze spisu", text: "Dokument bude vyjmut ze spisu " + spis.znacka + "." , okLabel: "Vyjmout" })) act(D.vyjmiZeSpisu(d.id), "Dokument byl vyjmut ze spisu."); });
+    else add("Vložit do spisu", "folderPlus", "vlozit", () => C.vlozDoSpisuDialog(d, () => C.reload()));
+    add("Předat", "send", "edit", () => predejDialog(d));
+    add("Znepřístupnit", "shieldX", "edit", () => C.znepristupniDialog("d:" + d.id, () => C.reload()));
+    function act(r, msg) { if (UI.result(r, msg)) C.reload(); }
+    wrap.appendChild(h("div", { style: { padding: "0 var(--sp-lg) var(--sp-md)" } }, acts));
+    wrap.appendChild(h("div", { style: { padding: "0 var(--sp-lg) var(--sp-md)" } }, C.klicovaSlova("d:" + d.id, whyNot(d, "edit"))));
+
+    const banners = h("div", { class: "stack", style: { padding: "0 var(--sp-lg) var(--sp-md)", gap: "var(--sp-sm)" } });
+    if (d.znepristupneno) banners.appendChild(UI.banner("danger", "Dokument je znepřístupněn", (d.znepristupneno.duvod || "") + " (" + U.fmtDate(d.znepristupneno.datum) + "). Běžným uživatelům se jeví jako zničený.", R.can("znepristupnit.zpristupnit") ? UI.btn("Zpřístupnit", { sm: true, icon: "unlock", onClick: () => act(D.zpristupni("d:" + d.id), "Dokument byl zpřístupněn.") }) : null));
+    if (d.pozastaveni) banners.appendChild(UI.banner("warn", "Skartační operace je pozastavena", d.pozastaveni.duvod + " (od " + U.fmtDate(d.pozastaveni.od) + "). Dokument nelze znepřístupnit ani zařadit do návrhu k vyřazení."));
+    if (spis && spis.stav === "uzavrena" && d.stav === "uzavrena") banners.appendChild(UI.banner("info", "Dokument je v uzavřeném spisu " + spis.znacka, "Do uzavřené entity nelze vkládat ani z ní vyjímat dokumenty (3.4.6)."));
+    if (d.stav === "znicena" || d.stav === "prenesena") banners.appendChild(UI.banner("info", d.stav === "znicena" ? "Dokument byl zničen" : "Dokument byl předán archivu", (d.vyrazeni ? d.vyrazeni.duvod + " (" + U.fmtDate(d.vyrazeni.datum) + (d.vyrazeni.idDA ? ", ID v archivu " + d.vyrazeni.idDA : "") + ")" : "") + " V systému zůstala pouze hlavička metadat (7.2.9)."));
+    if (acc === "identifikace") banners.appendChild(UI.banner("warn", "Omezený přístup (5.1.2)", "K obsahu a metadatům dokumentu nemáte oprávnění. Zobrazena je pouze identifikace."));
+    if (banners.children.length) wrap.appendChild(banners);
+
+    if (acc === "identifikace") { wrap.appendChild(h("div", { style: { padding: "0 var(--sp-lg) var(--sp-lg)" } }, UI.kv([["Číslo jednací", d.cj], ["Identifikátor (JID)", d.jid]]))); return wrap; }
+
+    const tile = (k, v) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v == null || v === "" ? "–" : v));
+    const tabs = UI.tabs([
+      { id: "meta", label: "1. Metadata", render: () => h("div", { class: "tiles" }, [
+        tile("Číslo jednací (ČJ)", d.cj), tile("Identifikátor (JID)", d.jid),
+        tile("Věcná skupina", d.vsId ? D.vsLabel(d.vsId) : "–"),
+        tile("Skartační znak a lhůta", h("span", null, rv.label, rv.rok ? " (rok vyřazení " + rv.rok + ")" : "", rv.konflikt ? h("span", { class: "badge b-warn plain", style: { marginLeft: "6px" } }, "Konflikt") : null)),
+        tile(d.smer !== "prichozi" ? "Datum vyhotovení" : "Datum doručení", U.fmtDate(d.datumDoruceni || d.datumVytvoreni)),
+        tile(d.smer === "odchozi" ? "Způsob odeslání" : d.smer === "vlastni" ? "Způsob vzniku" : "Způsob doručení", d.smer === "odchozi" ? d.zpusobOdeslani : d.smer === "vlastni" ? "Vlastní tvorba v úřadu" : d.zpusobDoruceni),
+        tile("Směr", D.smerLabel[d.smer] || "Příchozí"),
+        tile("Zpracovatel", st.userName(d.zpracovatelId)),
+        tile("Spis", spis ? UI.spisLink(spis) : "Mimo spis"),
+        tile("Lhůta k vyřízení", d.lhutaVyrizeni ? U.fmtDate(d.lhutaVyrizeni) : "–"),
+        tile("Datum vyřízení", d.datumVyrizeni ? U.fmtDate(d.datumVyrizeni) : "–"),
+        tile("Druh dokumentu", d.druhId ? st.idx.druhy[d.druhId].nazev : "–"),
+        tile("Podoba", d.podoba === "analogova" ? "Analogová (" + d.pocetListu + " l.)" : "Digitální"),
+        d.fyzickeUmisteni ? tile("Fyzické umístění", d.fyzickeUmisteni) : null,
+        tile("Příloh", d.pocetPriloh), tile("Příjemce", st.userName(d.prijalId)),
+        d.vyber ? tile("Skartační řízení", C.vyberText(d.vyber)) : null,
+        d.instrukce ? tile("Pokyn zpracovateli", d.instrukce) : null,
+        (d.puvodniCj || []).length ? tile("Dřívější čísla jednací", d.puvodniCj.join(", ")) : null
+      ]) },
+      { id: "komp", label: "2. Komponenty", render: () => {
+        const seznam = !d.komponenty.length ? h("div", { class: "empty" }, d.podoba === "analogova" ? "Analogový dokument nemá digitální komponenty." : "Komponenty nejsou k dispozici.")
+          : h("div", { class: "stack", style: { gap: "var(--sp-sm)" } }, d.komponenty.map((k) => h("div", { class: "file-row" }, ic("fileText"),
+            h("div", { class: "grow" }, h("div", null, k.nazev), h("div", { class: "muted body-sm" }, [k.format, "verze " + k.verze, U.bytes(k.velikost), k.typ === "puvodni" ? "původní komponenta" : k.typ === "vedlejsi" ? "vedlejší" : "hlavní"].join(" · ")), h("div", { class: "hash", title: "SHA-256" }, "SHA-256: " + k.hash),
+              (k.zajistovaciPrvky || []).map((p) => h("div", { class: "body-sm" }, ic("shieldCheck"), " " + p.typ + " – " + p.poskytovatel + ", ověřeno " + U.fmtDateTime(p.overeno) + " – ", h("span", { class: p.vysledek === "platný" ? "ok-text" : "danger-text" }, p.vysledek)))),
+            UI.btn("Stáhnout", { icon: "download", sm: true, onClick: () => C.stahni(d, k) }))));
+        return h("div", { class: "stack" }, seznam, pridatBox(d));
+      } },
+      { id: "rej", label: "3. Jmenný rejstřík", render: () => {
+        const o = D.osoba(d.smer === "odchozi" ? d.adresatId : d.odesilatelId);
+        return h("div", { class: "stack", style: { gap: "var(--sp-sm)" } },
+          h("div", { class: "label-md muted" }, d.smer === "odchozi" ? "Adresát" : "Odesílatel"), o ? C.osobaCard(o) : h("div", { class: "empty" }, "Bez vazby"),
+          (d.jineOsoby || []).length ? [h("div", { class: "label-md muted" }, "Další subjekty"), d.jineOsoby.map((id) => C.osobaCard(D.osoba(id)))] : null);
+      } },
+      { id: "hist", label: "4. Historie", render: () => C.historie([d.cj].concat(d.puvodniCj || [])) }
+    ], docTab.id === d.id ? docTab.tab : "meta", (t) => { docTab = { id: d.id, tab: t }; });
+    wrap.appendChild(tabs.el);
+    return wrap;
+  }
+
+  function render(ctx) {
+    let sel = ctx.param || null;
+    const visibleDocs = () => st.state.docs.slice().sort((a, b) => (b.datumDoruceni || b.datumVytvoreni || "").localeCompare(a.datumDoruceni || a.datumVytvoreni || "") || b.poradi - a.poradi);
+    const state = { q: "", stav: "", vs: "" };
+    const q = h("div", { class: "input-icon", style: { flex: "1 1 220px" } }, ic("search"), h("input", { class: "input", type: "search", "aria-label": "Hledat dokumenty", placeholder: "Hledat ČJ, věc, subjekt…", oninput: (e) => { state.q = e.target.value; apply(); } }));
+    const stavSel = UI.select([{ v: "", l: "Všechny stavy" }, { v: "otevrena", l: "Otevřené" }, { v: "vyrizena", l: "Vyřízené" }, { v: "uzavrena", l: "Uzavřené" }, { v: "znicena", l: "Zničené" }], "", { "aria-label": "Stav", onchange: (e) => { state.stav = e.target.value; apply(); } });
+    const vsSel = UI.select([{ v: "", l: "Všechny věcné skupiny" }].concat(st.state.vs.filter((v) => v.parent).sort((a, b) => U.collator.compare(a.znak, b.znak)).map((v) => ({ v: v.id, l: v.znak + " – " + v.nazev + (v.datumUzavreni ? " (uzavřená)" : "") }))), "", { "aria-label": "Věcná skupina", onchange: (e) => { state.vs = e.target.value; apply(); } });
+    const count = h("span", { class: "chip" }, "");
+    const tbl = UI.table({
+      rows: [], pageSize: 12, caption: "Seznam dokumentů", rowKey: (d) => d.id, sortKey: null,
+      rowClass: (d) => (d.id === sel ? "sel" : ""),
+      onRow: (d) => select(d.id),
+      empty: { text: "Žádné dokumenty neodpovídají filtru.", icon: "file" },
+      columns: [
+        { key: "cj", label: "Číslo jednací", val: (d) => d.cj, render: (d) => h("a", { class: "id", href: "#/dokumenty/" + d.id, onclick: (e) => { e.preventDefault(); select(d.id); } }, d.cj) },
+        { key: "vec", label: "Věc", val: (d) => (R.hidden(d) ? "" : d.vec), render: (d) => h("span", { class: "trunc", style: { display: "block", maxWidth: "30ch" }, title: R.hidden(d) ? "" : d.vec }, R.hidden(d) ? "–" : d.vec) },
+        { key: "kdo", label: "Odesílatel / adresát", val: (d) => (R.hidden(d) ? "" : kdoSubjekt(d)), render: (d) => h("span", { class: "trunc", style: { display: "block", maxWidth: "22ch" } }, R.hidden(d) ? "–" : kdoSubjekt(d)) },
+        { key: "stav", label: "Stav", val: (d) => d.stav, render: (d) => UI.stavBadge(d) }
+      ]
+    });
+    function apply() {
+      const f = U.fold(state.q);
+      const rows = visibleDocs().filter((d) => {
+        const hid = R.hidden(d);
+        if (state.stav && (hid ? "znicena" : d.stav) !== state.stav) return false;
+        if (state.vs && d.vsId !== state.vs) return false;
+        if (f && U.fold(d.cj + " " + d.jid + " " + (hid ? "" : d.vec + " " + kdoSubjekt(d) + " " + (d.klicovaSlova || []).join(" "))).indexOf(f) < 0) return false;
+        return true;
+      });
+      tbl.setRows(rows); count.textContent = rows.length + " " + U.plural(rows.length, "záznam", "záznamy", "záznamů");
+      return rows;
+    }
+    /* Detail se otevírá v dialogu nad seznamem; adresa se přepíše bez opětovného vykreslení stránky. */
+    function select(id) {
+      sel = id;
+      history.replaceState(null, "", "#/dokumenty/" + id);
+      tbl.redraw();
+      openDetail();
+    }
+    function openDetail() {
+      const d = sel && D.doc(sel);
+      if (!d) { sel = null; history.replaceState(null, "", "#/dokumenty"); return; }
+      const id = d.id;
+      UI.detail.show("d:" + id, () => detail(D.doc(id)), { title: "Detail dokumentu", onClose: () => { sel = null; history.replaceState(null, "", "#/dokumenty"); tbl.redraw(); } });
+    }
+    /* Nový vlastní dokument (vzniká v úřadu, bez způsobu doručení a odesílatele); detail se otevře v dialogu. */
+    function novyDialog() {
+      const up = C.uploader({ id: "f-files-novy", demoName: "Vlastni_dokument_" });
+      const vec = h("textarea", { class: "textarea", rows: 3, placeholder: "Stručný popis obsahu dokumentu…", maxlength: 500 });
+      const vecErr = UI.errBox();
+      const datum = UI.dateIn({ value: st.today() });
+      const datumErr = UI.errBox();
+      const lhuta = UI.dateIn({ value: "" });
+      const opts = C.userOptions(["zpracovatel"]);
+      const me = st.user();
+      const zprac = UI.select(opts, opts.some((o) => o.v === me.id) ? me.id : (opts[0] || {}).v);
+      const leaves = D.vsLeaves().sort((a, b) => U.collator.compare(a.znak, b.znak));
+      const vsSel = UI.select([{ v: "", l: "Vyberte věcnou skupinu…" }].concat(leaves.map((v) => ({ v: v.id, l: v.znak + " – " + v.nazev + (v.typove ? " (typová)" : " – " + D.rezimLabel(D.rezim(v.rezimId))) }))), "");
+      const vsErr = UI.errBox();
+      let spisPick = null;
+      const spisInfo = h("div");
+      const spisTa = UI.typeahead({ placeholder: "Volitelně: vložit rovnou do spisu…", search: (qq) => { const f = U.fold(qq); return st.state.spisy.filter((s) => s.stav === "otevrena" && !R.hidden(s) && (!vsSel.value || s.vsId === vsSel.value) && (!f || U.fold(s.znacka + " " + s.nazev).indexOf(f) >= 0)).map((s) => ({ id: s.id, label: s.znacka + " – " + s.nazev, sub: D.vsLabel(s.vsId), spis: s })); }, onPick: (it) => { spisPick = it ? it.spis : null; if (it && it.spis.vsId !== vsSel.value) vsSel.value = it.spis.vsId; drawInfo(); } });
+      function drawInfo() {
+        U.clear(spisInfo);
+        const v = D.vs(vsSel.value);
+        if (v && v.typove && !spisPick) spisInfo.appendChild(h("div", { class: "note" }, ic("alertTriangle"), h("div", null, "Typová věcná skupina – dokument je nutné zařadit do existujícího typového spisu (výše).")));
+        else if (v && !v.typove) spisInfo.appendChild(h("div", { class: "note" }, ic("info"), h("div", null, "Skartační režim: ", h("strong", null, D.rezimLabel(D.rezim(v.rezimId))))));
+      }
+      vsSel.addEventListener("change", () => { drawInfo(); vsErr.textContent = ""; vsSel.removeAttribute("aria-invalid"); });
+      vec.addEventListener("input", () => { vecErr.textContent = ""; vec.removeAttribute("aria-invalid"); });
+      datum.addEventListener("input", () => { datumErr.textContent = ""; datum.removeAttribute("aria-invalid"); });
+      const sec = (t, ...body) => h("section", { class: "stack", style: { gap: "var(--sp-sm)" } }, h("h3", { class: "h-md" }, t), ...body);
+      const body = [
+        h("div", { class: "note" }, ic("info"), h("div", null, "Vlastní dokument vzniká v úřadu. Nemá způsob doručení ani odesílatele; číslo jednací se přidělí po uložení.")),
+        sec("Základní údaje", UI.field("Věc / popis dokumentu", vec, { req: true, err: vecErr }), h("div", { class: "form-grid" }, UI.field("Datum vyhotovení", datum, { req: true, err: datumErr }), UI.field("Lhůta k vyřízení", lhuta), UI.field("Zpracovatel", zprac, { req: true }))),
+        sec("Zatřídění", UI.field("Spisový a skartační znak", vsSel, { req: true, err: vsErr }), spisInfo, UI.field("Vložit do spisu", spisTa.el)),
+        sec("Komponenta / příloha", ...up.nodes)
+      ];
+      UI.modal({ title: "Nový vlastní dokument", size: "wide", body, buttons: [{ label: "Zrušit", value: null }, { label: "Vytvořit dokument", kind: "primary", icon: "plus", onClick: () => {
+        [vecErr, datumErr, vsErr].forEach((e) => { e.textContent = ""; });
+        let first = null;
+        const bad = (ctl, err, msg) => { UI.setErr(ctl, err, msg); first = first || ctl; };
+        if (!vec.value.trim()) bad(vec, vecErr, "Vyplňte věc / popis dokumentu.");
+        if (!datum.value) bad(datum, datumErr, "Zadejte datum vyhotovení."); else if (datum.value > st.today()) bad(datum, datumErr, "Datum vyhotovení nesmí být v budoucnosti.");
+        if (!vsSel.value && !spisPick) bad(vsSel, vsErr, "Vyberte věcnou skupinu.");
+        if (up.check(false)) first = first || up.dz;
+        if (first) { first.focus(); return false; }
+        const r = D.vytvorVlastniDokument({ vec: vec.value, datum: datum.value, lhuta: lhuta.value || null, zpracovatelId: zprac.value, vsId: spisPick ? null : vsSel.value, spisId: spisPick ? spisPick.id : null,
+          komponenty: up.files.map((f) => ({ nazev: f.nazev, format: f.format, velikost: f.velikost, hash: f.hash })) });
+        if (!UI.result(r, r.ok ? "Vytvořen dokument " + r.doc.cj + "." : "")) return false;
+        if (r.varovani) UI.toast(r.varovani, "warn");
+        apply(); select(r.doc.id);
+      } }] });
+    }
+    apply();
+    tbl.redraw();
+    if (sel) openDetail();
+
+    const exp = UI.btn("Exportovat", { icon: "download", onClick: () => {
+      const rows = [["Číslo jednací", "JID", "Věc", "Odesílatel/adresát", "Stav", "Věcná skupina", "Skartační režim", "Datum"]].concat(tbl.all().filter((d) => !R.hidden(d)).map((d) => [d.cj, d.jid, d.vec, kdoSubjekt(d), D.docStavLabel[d.stav], d.vsId ? D.vsLabel(d.vsId) : "", D.rezimView(d).label, U.fmtDate(d.datumDoruceni || d.datumVytvoreni)]));
+      C.csv("dokumenty_export.csv", rows); UI.toast("Exportováno " + (rows.length - 1) + " dokumentů do CSV.", "ok");
+    } });
+    const nov = UI.btn("Nový dokument", { icon: "plus", kind: "primary", disabled: !R.can("doc.create"), title: R.can("doc.create") ? "Vytvořit vlastní dokument (bez způsobu doručení)" : R.denyReason("doc.create"), onClick: novyDialog });
+    return {
+      crumbs: [{ label: "Dokumenty" }],
+      node: h("div", { class: "page" },
+        h("h1", { class: "sr-only" }, "Dokumenty"),
+        h("div", { class: "card" }, h("div", { class: "filters", style: { alignItems: "center" } }, q, h("div", { style: { flex: "0 1 190px" } }, stavSel), h("div", { style: { flex: "0 1 260px" } }, vsSel), h("div", { class: "spacer" }), exp, nov)),
+        h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, ic("file"), "Seznam dokumentů", count), h("span", { class: "muted body-sm" }, "Kliknutím na řádek zobrazíte detail")), tbl.el))
+    };
+  }
+  /* Otevření detailu dokumentu v dialogu z jiné stránky (např. z Přehledu), bez přechodu na seznam. */
+  function openDialog(id, onClose) {
+    if (!D.doc(id)) return;
+    UI.detail.show("d:" + id, () => detail(D.doc(id)), { title: "Detail dokumentu", sticky: true, onClose });
+  }
+  E.pages.dokumenty = { render, openDialog };
+})(window.ESSL);
+
+
+
+
+
