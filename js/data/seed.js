@@ -19,7 +19,7 @@
   function build() {
     const R = rng(20250515);
     const pick = (arr) => arr[Math.floor(R() * arr.length)];
-    const S = { v: 6 };
+    const S = { v: 8 };
 
     /* ---------- uživatelé a role ---------- */
     // role = primární role (pro přepínač rolí v demu), roles = všechny přidělené role (Administrace)
@@ -442,7 +442,44 @@
     });
     S.logHeadHash = prev;
 
+    {
+      const druhy = ["Doporučená zásilka", "Obyčejná zásilka", "Doporučená do vlastních rukou", "Doporučená s dodejkou", "Osobní předání", "Cenné psaní"];
+      let n = 0;
+      S.docs.forEach((x) => { if (x.zpusobDoruceni === "Listinná zásilka" && x.podoba === "analogova") x.druhZasilky = druhy[n++ % druhy.length]; });
+    }
     S.counters = { cj: { 2025: 1530 }, spis: { 2025: 330 }, sub: 842, doc: 1, rizeni: 4, sr: 3, pr: 0, sanon: 2 };
+    /* ---------- Výpravna: odchozí zásilky a jejich stav (fiktivní data) ---------- */
+    {
+      const VZ = { isds: "Datová schránka ISDS", dod: "Doporučeně s dodejkou", dor: "Doporučeně", ruce: "Doporučeně do vlastních rukou", obyc: "Obyčejná listovní", mail: "E-mail s podpisem", osob: "Osobní převzetí" };
+      const sign = (kdo, kdy) => podpis(kdo, "platný", kdy);
+      const vyp = (stav, zpusob, o) => Object.assign({ stav, zpusob, pripraveno: null, odeslano: null, doruceno: null, vraceno: null, davka: null, pokusu: stav === "pripraveno" ? 0 : 1, duvodVraceni: "" }, o || {});
+      const novy = (n, vec, adresat, datum, vs, v, extra) => {
+        const d = dd(n, vec, adresat, datum, "odchozi", Object.assign({ vsId: vs, zpracovatelId: "u1", komponenty: [], datumOdeslani: null, zpusobOdeslani: null }, extra || {}));
+        d.vypraveni = v; return d;
+      };
+      const a = novy(1535, "Vyjádření k územnímu řízení", "SUB-2018-00033", "2025-05-15", "vs200_2", vyp("pripraveno", VZ.isds, { pripraveno: "2025-05-15" }), { komponenty: [pdf("vyjadreni_uzemni_rizeni.pdf", 410), pdf("priloha_situace.pdf", 1280)], pocetPriloh: 1 });
+      a.komponenty.forEach((k) => { k.zajistovaciPrvky = [sign("Městský úřad Horní Lhota", "2025-05-15T08:20:00")]; });
+      novy(1536, "Rozhodnutí o povolení stavby – doplnění", "SUB-2025-00841", "2025-05-13", "vs200_1", vyp("odeslano", VZ.dod, { pripraveno: "2025-05-12", odeslano: "2025-05-13" }), { komponenty: [pdf("rozhodnuti_povoleni_doplneni.pdf", 360)], datumOdeslani: "2025-05-13", zpusobOdeslani: VZ.dod, pocetPriloh: 1 });
+      const c = novy(1537, "Souhlas s užíváním komunikace", "SUB-2021-00455", "2025-05-12", "vs200_1", vyp("doruceno", VZ.isds, { pripraveno: "2025-05-12", odeslano: "2025-05-12", doruceno: "2025-05-12" }), { komponenty: [pdf("souhlas_uzivani_komunikace.pdf", 150)], datumOdeslani: "2025-05-12", zpusobOdeslani: VZ.isds });
+      c.komponenty.forEach((k) => { k.zajistovaciPrvky = [sign("Městský úřad Horní Lhota", "2025-05-12T10:05:00")]; });
+      novy(1538, "Výzva k doplnění žádosti", "SUB-2023-00712", "2025-05-15", "vs300_1", vyp("pripraveno", VZ.obyc, { pripraveno: "2025-05-15" }), { komponenty: [pdf("vyzva_doplneni_zadosti.pdf", 98)] });
+      novy(1539, "Upozornění na nedodržení termínu", "SUB-2020-00147", "2025-05-08", "vs300_1", vyp("vraceno", VZ.ruce, { pripraveno: "2025-05-08", odeslano: "2025-05-09", vraceno: "2025-05-14", duvodVraceni: "Adresát si zásilku ve lhůtě nevyzvedl (uložena na poště)." }), { komponenty: [pdf("upozorneni_termin.pdf", 120)], datumOdeslani: "2025-05-09", zpusobOdeslani: VZ.ruce, pocetPriloh: 1 });
+      novy(1540, "Odpověď na dotaz k odpadovému hospodářství", "SUB-2023-00608", "2025-05-15", "vs300_2", vyp("odeslano", VZ.mail, { pripraveno: "2025-05-15", odeslano: "2025-05-15" }), { komponenty: [pdf("odpoved_odpady.pdf", 70)], datumOdeslani: "2025-05-15", zpusobOdeslani: VZ.mail });
+      novy(1541, "Pozvánka k projednání návrhu", "SUB-2019-00205", "2025-05-15", "vs100_3", vyp("pripraveno", VZ.isds, { pripraveno: "2025-05-15", davka: "DÁV-2025/001" }), { komponenty: [pdf("pozvanka_projednani.pdf", 45)] });
+      novy(1542, "Předvolání – ústní jednání", "SUB-2022-00219", "2025-05-15", "vs300_1", vyp("pripraveno", VZ.dor, { pripraveno: "2025-05-15", davka: "DÁV-2025/001" }), { komponenty: [pdf("predvolani.pdf", 60)] });
+      // ostatní odchozí dokumenty z ukázkových dat byly již vypraveny dříve
+      const dnes = "2025-05-15";
+      let i = 0;
+      S.docs.forEach((x) => {
+        if (x.smer !== "odchozi" || x.vypraveni || x.stav === "znicena" || x.stav === "prenesena") return;
+        const dt = x.datumOdeslani || x.datumVytvoreni || dnes;
+        const zp = [VZ.isds, VZ.isds, VZ.isds, VZ.dod, VZ.obyc, VZ.mail][i++ % 6];
+        x.zpusobOdeslani = zp;
+        x.vypraveni = vyp(dt >= "2025-05-14" ? "odeslano" : "doruceno", zp, { pripraveno: dt, odeslano: dt, doruceno: dt >= "2025-05-14" ? null : dt });
+      });
+      S.counters.davka = 1;
+      S.counters.cj[2025] = Math.max(S.counters.cj[2025], 1542);
+    }
     /* ---------- klíčová slova (nepovinná metadata spisu a dokumentu) ---------- */
     {
       const kwSpis = { "SP-2025/00252": ["informace", "poplatky"], "SP-2025/00319": ["stavební řízení", "bytový dům"] };

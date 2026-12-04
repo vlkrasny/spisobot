@@ -26,24 +26,105 @@
     return "";
   }
 
-  function editDialog(d) {
-    const vec = h("textarea", { class: "textarea", rows: 3 }); vec.value = d.vec;
-    const lhuta = UI.dateIn({ value: d.lhutaVyrizeni || "" });
-    const druh = UI.select([{ v: "", l: "(bez druhu)" }].concat(st.state.druhy.map((x) => ({ v: x.id, l: x.nazev + " – " + D.rezimLabel(D.rezim(x.rezimId)) }))), d.druhId || "");
-    const instr = h("textarea", { class: "textarea", rows: 2 }); instr.value = d.instrukce || "";
-    const um = UI.input({ value: d.fyzickeUmisteni || "" });
-    const err = UI.errBox();
-    const body = [UI.field("Věc / popis dokumentu", vec, { req: true, err }), h("div", { class: "form-grid" }, UI.field("Druh dokumentu", druh, { help: "Druh může mít vlastní skartační režim, který se uplatní u dokumentu." }), UI.field("Lhůta k vyřízení", lhuta)), UI.field("Pokyn pro zpracovatele", instr), d.podoba === "analogova" ? UI.field("Fyzické umístění", um) : null];
-    UI.modal({ title: "Upravit metadata dokumentu " + d.cj, size: "wide", body, buttons: [{ label: "Zrušit", value: null }, { label: "Uložit", kind: "primary", icon: "save", onClick: () => {
-      if (!vec.value.trim()) { UI.setErr(vec, err, "Věcné shrnutí nesmí být prázdné."); vec.focus(); return false; }
-      const patch = { vec: vec.value.trim(), lhutaVyrizeni: lhuta.value || null, druhId: druh.value || null, instrukce: instr.value.trim() };
-      if (d.podoba === "analogova") patch.fyzickeUmisteni = um.value.trim();
-      const r = D.upravDoc(d.id, patch);
-      if (!UI.result(r, r.beze ? "Beze změny." : "Metadata byla uložena.")) return false;
-      C.reload();
-    } }] });
+  /* ---------- záložka Metadata: řádky „název – hodnota“, úpravy přímo v řádcích ---------- */
+  let metaEdit = null; /* id dokumentu, jehož metadata se právě upravují */
+
+  function metaRows(d, spis, rv) {
+    const analog = d.podoba === "analogova";
+    const prichozi = d.smer === "prichozi";
+    const opt = (list, cur, empty) => (empty ? [{ v: "", l: empty }] : []).concat(list.map((x) => ({ v: x, l: x }))).concat(cur && list.indexOf(cur) < 0 ? [{ v: cur, l: cur }] : []);
+    const rows = [];
+    const row = (label, view, o) => { rows.push(Object.assign({ label, view }, o || {})); };
+    const ro = (hint) => ({ ro: hint });
+    const dateKey = prichozi ? "datumDoruceni" : "datumVytvoreni";
+    const vsOpts = (() => { const cur = d.vsId && D.vs(d.vsId); const leaves = D.vsLeaves().sort((a, b) => U.collator.compare(a.znak, b.znak)); if (cur && leaves.indexOf(cur) < 0) leaves.unshift(cur); return [{ v: "", l: "(bez věcné skupiny)" }].concat(leaves.map((v) => ({ v: v.id, l: v.znak + " – " + v.nazev }))); })();
+    const usr = C.userOptions(["zpracovatel"]); if (!usr.some((x) => x.v === d.zpracovatelId)) usr.unshift({ v: d.zpracovatelId, l: st.userName(d.zpracovatelId) });
+    const druhy = [{ v: "", l: "(bez druhu)" }].concat(st.state.druhy.map((x) => ({ v: x.id, l: x.nazev + " – " + D.rezimLabel(D.rezim(x.rezimId)) })));
+
+    row("Číslo jednací (ČJ)", d.cj, ro("Nelze měnit"));
+    row("Identifikátor (JID)", d.jid, ro("Nelze měnit"));
+    row("Věc / popis dokumentu", d.vec, { key: "vec", req: true, ctl: () => { const t = h("textarea", { class: "textarea", rows: 2, maxlength: 500 }); t.value = d.vec || ""; return { el: t, get: () => t.value.trim(), check: (v) => (v ? "" : "Věc (popis dokumentu) nesmí být prázdná.") }; } });
+    row("Směr", D.smerLabel[d.smer] || "Příchozí", ro("Určeno způsobem vzniku dokumentu"));
+    if (spis) row("Věcná skupina", D.vsLabel(spis.vsId), ro("Dokument je ve spisu, věcná skupina se řídí spisem"));
+    else row("Věcná skupina", d.vsId ? D.vsLabel(d.vsId) : "–", { key: "vsId", ctl: () => { const s = UI.select(vsOpts, d.vsId || ""); return { el: s, get: () => s.value }; } });
+    row("Skartační znak a lhůta", h("span", null, rv.label, rv.rok ? " (rok vyřazení " + rv.rok + ")" : "", rv.konflikt ? h("span", { class: "badge b-warn plain", style: { marginLeft: "6px" } }, "Konflikt") : null), ro("Odvozeno z věcné skupiny (spisu) a druhu dokumentu"));
+    row(prichozi ? "Datum doručení" : "Datum vyhotovení", U.fmtDate(d[dateKey] || d.datumDoruceni || d.datumVytvoreni), { key: dateKey, req: true, ctl: () => { const i = UI.dateIn({ value: d[dateKey] || "", max: st.today() }); return { el: i, get: () => i.value, check: (v) => (v ? "" : "Zadejte datum.") }; } });
+    if (d.smer === "vlastni") row("Způsob vzniku", "Vlastní tvorba v úřadu", ro("Dokument vznikl v úřadu"));
+    else if (prichozi) {
+      if (analog) row("Způsob doručení", d.zpusobDoruceni, ro("Listinnou zásilku nelze změnit na elektronické doručení"));
+      else row("Způsob doručení", d.zpusobDoruceni, { key: "zpusobDoruceni", ctl: () => { const s = UI.select(opt(["ISDS", "E-mail"], d.zpusobDoruceni), d.zpusobDoruceni); return { el: s, get: () => s.value }; } });
+    } else if (d.vypraveni) row("Způsob odeslání", d.zpusobOdeslani || d.vypraveni.zpusob, ro("Řídí se vypravením zásilky ve Výpravně"));
+    else row("Způsob odeslání", d.zpusobOdeslani, { key: "zpusobOdeslani", ctl: () => { const s = UI.select(opt(D.VYP_ZPUSOBY.map((z) => z.v), d.zpusobOdeslani, "(neodesláno)"), d.zpusobOdeslani || ""); return { el: s, get: () => s.value }; } });
+    if (prichozi && analog) row("Druh zásilky", d.druhZasilky, { key: "druhZasilky", ctl: () => { const s = UI.select(opt(D.DRUHY_ZASILKY, d.druhZasilky), d.druhZasilky || D.DRUHY_ZASILKY[0]); return { el: s, get: () => s.value }; } });
+    if (d.vypraveni) row("Vypravení", h("span", null, D.VYP_STAVY[d.vypraveni.stav] + " · " + d.vypraveni.zpusob + " ", h("a", { href: "#/vypravna/" + d.id }, "Výpravna")), ro("Spravuje se ve Výpravně"));
+    row("Zpracovatel", st.userName(d.zpracovatelId), { key: "zpracovatelId", ctl: () => { const s = UI.select(usr, d.zpracovatelId); return { el: s, get: () => s.value }; } });
+    row("Spis", spis ? UI.spisLink(spis) : "Mimo spis", ro("Mění se akcemi „Vložit do spisu“ a „Vyjmout ze spisu“"));
+    row("Lhůta k vyřízení", d.lhutaVyrizeni ? U.fmtDate(d.lhutaVyrizeni) : "–", { key: "lhutaVyrizeni", ctl: () => { const i = UI.dateIn({ value: d.lhutaVyrizeni || "" }); return { el: i, get: () => i.value || null }; } });
+    row("Datum vyřízení", d.datumVyrizeni ? U.fmtDate(d.datumVyrizeni) : "–", ro("Nastavuje se akcí „Vyřídit“"));
+    row("Druh dokumentu", d.druhId ? st.idx.druhy[d.druhId].nazev : "–", { key: "druhId", ctl: () => { const s = UI.select(druhy, d.druhId || ""); return { el: s, get: () => s.value || null }; }, help: "Druh může mít vlastní skartační režim, který se uplatní u dokumentu." });
+    row("Podoba", analog ? "Analogová" : "Digitální", ro("Určeno způsobem příjmu, nelze změnit"));
+    if (analog) {
+      row("Počet listů", String(d.pocetListu), { key: "pocetListu", ctl: () => { const i = UI.input({ type: "number", min: 1, max: 9999, value: d.pocetListu }); return { el: i, get: () => (i.value === "" ? NaN : Number(i.value)), check: (v) => (Number.isInteger(v) && v >= 1 ? "" : "Zadejte celé číslo od 1.") }; } });
+      row("Fyzické umístění", d.fyzickeUmisteni, { key: "fyzickeUmisteni", ctl: () => { const i = UI.input({ value: d.fyzickeUmisteni || "", maxlength: 200 }); return { el: i, get: () => i.value.trim() }; } });
+    }
+    row("Počet příloh", String(d.pocetPriloh || 0), { key: "pocetPriloh", ctl: () => { const i = UI.input({ type: "number", min: 0, max: 999, value: d.pocetPriloh || 0 }); return { el: i, get: () => (i.value === "" ? NaN : Number(i.value)), check: (v) => (Number.isInteger(v) && v >= 0 ? "" : "Zadejte celé číslo od 0.") }; } });
+    if (d.prijalId) row("Příjemce", st.userName(d.prijalId), ro("Zapsáno při příjmu dokumentu"));
+    if (d.vyber) row("Skartační řízení", C.vyberText(d.vyber), ro("Vyplývá ze skartačního řízení"));
+    row("Pokyn zpracovateli", d.instrukce, { key: "instrukce", ctl: () => { const t = h("textarea", { class: "textarea", rows: 2, maxlength: 500 }); t.value = d.instrukce || ""; return { el: t, get: () => t.value.trim() }; } });
+    if ((d.puvodniCj || []).length) row("Dřívější čísla jednací", d.puvodniCj.join(", "), ro("Historie přečíslování"));
+    return rows;
   }
 
+  const FMT_ID = { zpracovatelId: (v) => st.userName(v), vsId: (v) => D.vsLabel(v), druhId: (v) => (st.idx.druhy[v] || {}).nazev || v, datumDoruceni: (v) => U.fmtDate(v), datumVytvoreni: (v) => U.fmtDate(v), lhutaVyrizeni: (v) => U.fmtDate(v) };
+  const POPISKY = { vec: ["Věc"], vsId: ["Věcná skupina", FMT_ID.vsId], datumDoruceni: ["Datum doručení", FMT_ID.datumDoruceni], datumVytvoreni: ["Datum vyhotovení", FMT_ID.datumVytvoreni], zpusobDoruceni: ["Způsob doručení"], zpusobOdeslani: ["Způsob odeslání"], druhZasilky: ["Druh zásilky"], zpracovatelId: ["Zpracovatel", FMT_ID.zpracovatelId], lhutaVyrizeni: ["Lhůta k vyřízení", FMT_ID.lhutaVyrizeni], druhId: ["Druh dokumentu", FMT_ID.druhId], pocetListu: ["Počet listů"], pocetPriloh: ["Počet příloh"], fyzickeUmisteni: ["Fyzické umístění"], instrukce: ["Pokyn zpracovateli"] };
+
+  function metaTab(d, spis, rv, why, rerender) {
+    const editing = metaEdit === d.id && !why;
+    const rows = metaRows(d, spis, rv);
+    const list = h("div", { class: "meta-list" + (editing ? " editing" : "") });
+    const ctls = [];
+    rows.forEach((r) => {
+      const k = h("div", { class: "k" }, r.label, editing && r.req ? h("span", { class: "req", "aria-hidden": "true" }, " *") : null);
+      const v = h("div", { class: "v" });
+      if (editing && r.ctl) {
+        const c = r.ctl(); const err = UI.errBox();
+        c.el.setAttribute("aria-label", r.label); if (r.req) c.el.setAttribute("aria-required", "true");
+        const clear = () => UI.setErr(c.el, err, "");
+        c.el.addEventListener("input", clear); c.el.addEventListener("change", clear);
+        v.appendChild(c.el); if (r.help) v.appendChild(h("div", { class: "help" }, r.help)); v.appendChild(err);
+        ctls.push({ r, c, err });
+      } else {
+        v.appendChild(typeof r.view === "string" || r.view == null || r.view === "" ? document.createTextNode(r.view == null || r.view === "" ? "–" : r.view) : r.view);
+        if (editing && r.ro) v.appendChild(h("div", { class: "meta-ro" }, ic("lock"), r.ro));
+      }
+      list.appendChild(h("div", { class: "meta-row" + (editing && !r.ctl ? " ro" : "") }, k, v));
+    });
+    const wrap = h("div", { class: "stack" });
+    if (!editing) {
+      wrap.appendChild(h("div", { class: "meta-head" }, h("span", { class: "muted body-sm" }, why ? "Metadata nelze upravit: " + why : "Číslo jednací a identifikátor se měnit nedají, ostatní položky lze upravit."), UI.btn("Upravit metadata", { icon: "pencil", kind: "primary", sm: true, disabled: !!why, title: why, onClick: () => { metaEdit = d.id; rerender(); } })));
+      wrap.appendChild(list);
+      return wrap;
+    }
+    const msg = h("div", { class: "err", role: "alert" });
+    const cancel = () => { metaEdit = null; rerender(); };
+    wrap.append(UI.banner("info", "Úprava metadat", "Upravte položky přímo v řádcích a potvrďte tlačítkem Uložit. Zamčené položky se měnit nedají."), list, msg,
+      h("div", { class: "attach-bar" }, h("span", { class: "muted body-sm" }, "Změny se zapíší do transakčního protokolu."), h("div", { class: "row" }, UI.btn("Zrušit", { onClick: cancel }), UI.btn("Uložit změny", { icon: "save", kind: "primary", onClick: () => {
+        msg.textContent = ""; let bad = null; const patch = {};
+        ctls.forEach(({ r, c, err }) => {
+          const val = c.get(); const m = c.check ? c.check(val) : "";
+          UI.setErr(c.el, err, m);
+          if (m && !bad) bad = c.el;
+          patch[r.key] = val;
+        });
+        if (bad) { bad.focus(); return; }
+        const res = D.upravDoc(d.id, patch, POPISKY);
+        if (!res.ok) { msg.textContent = res.error; const f = ctls.find((x) => x.r.key === res.pole); if (f) { UI.setErr(f.c.el, f.err, res.error); f.c.el.focus(); } return; }
+        metaEdit = null;
+        UI.toast(res.beze ? "Beze změny." : "Metadata byla uložena.", "ok");
+        C.reload();
+      } }))));
+    return wrap;
+  }
   function predejDialog(d) {
     const sel = UI.select(C.userOptions(["zpracovatel"]), d.zpracovatelId);
     UI.modal({ title: "Předat dokument zpracovateli", size: "narrow", body: [h("p", null, h("strong", null, d.cj), " – ", d.vec), UI.field("Nový zpracovatel", sel)], buttons: [{ label: "Zrušit", value: null }, { label: "Předat", kind: "primary", icon: "send", onClick: () => { if (!UI.result(D.predejDokument(d.id, sel.value), "Dokument byl předán.")) return false; C.reload(); } }] });
@@ -55,19 +136,20 @@
     const box = h("section", { class: "card card-pad stack" }, h("h3", { class: "h-md row" }, ic("paperclip"), "Komponenta / příloha"));
     if (why) { box.appendChild(h("div", { class: "note" }, ic("info"), h("div", null, "Komponenty nelze přidat. " + why))); return box; }
     const up = C.uploader({ id: "f-files-detail", demoName: "Priloha_" + U.fold(d.cj).replace(/[^a-z0-9]+/g, "_") + "_" });
-    const btn = UI.btn("Připojit k dokumentu", { icon: "upload", kind: "primary", onClick: () => {
+    const btn = UI.btn("Připojit k dokumentu", { icon: "upload", kind: "primary", lg: true, onClick: () => {
       if (up.check(true)) { up.dz.focus(); return; }
       const r = D.pridejKomponenty(d.id, up.files.map((f) => ({ nazev: f.nazev, format: f.format, velikost: f.velikost, hash: f.hash })));
       if (UI.result(r, "Připojeno komponent: " + (r.pridano || 0) + ".")) C.reload();
     } });
     up.nodes.forEach((n) => box.appendChild(n));
-    box.appendChild(h("div", { class: "row" }, btn));
+    box.appendChild(h("div", { class: "attach-bar" }, h("span", { class: "muted body-sm" }, "Soubory se k dokumentu připojí až po stisku tlačítka."), btn));
     return box;
   }
 
   let docTab = { id: null, tab: "meta" };
 
   function detail(d) {
+    if (docTab.id !== d.id) metaEdit = null;
     const hidden = R.hidden(d);
     const spis = d.spisId ? D.spis(d.spisId) : null;
     const rv = D.rezimView(d);
@@ -83,13 +165,14 @@
     const acc = R.access(d);
     const acts = h("div", { class: "row", style: { marginTop: "-4px" } });
     const add = (label, icon, action, fn, kind) => { const why = action ? whyNot(d, action) : ""; acts.appendChild(UI.btn(label, { icon, kind: kind || "ghost", sm: true, disabled: !!why, title: why, onClick: fn })); };
-    add("Upravit", "pencil", "edit", () => editDialog(d), "primary");
+    add("Upravit", "pencil", "edit", () => { metaEdit = d.id; tabs.show("meta"); }, "primary");
     if (d.stav === "vyrizena" && !d.spisId) { add("Zrušit vyřízení", "rotate", "zrusit", () => act(D.zrusVyrizeniDoc(d.id), "Vyřízení bylo zrušeno.")); }
     else if (d.stav === "vyrizena" && d.spisId) add("Zrušit vyřízení", "rotate", "zrusit", () => act(D.zrusVyrizeniDoc(d.id), "Vyřízení bylo zrušeno."));
     else add("Vyřídit", "checkCircle", "vyridit", () => act(D.vyridDoc(d.id), "Dokument byl vyřízen."));
     add("Uzavřít", "lock", "uzavrit", async () => { if (await UI.confirm({ title: "Uzavřít dokument", text: "Uzavřením se metadata dokumentu zafixují a spustí se skartační lhůta (" + rv.label + ").", okLabel: "Uzavřít", icon: "lock" })) act(D.uzavriDoc(d.id), "Dokument byl uzavřen."); });
     if (spis) add("Vyjmout ze spisu", "minusCircle", "vyjmout", async () => { if (await UI.confirm({ title: "Vyjmout dokument ze spisu", text: "Dokument bude vyjmut ze spisu " + spis.znacka + "." , okLabel: "Vyjmout" })) act(D.vyjmiZeSpisu(d.id), "Dokument byl vyjmut ze spisu."); });
     else add("Vložit do spisu", "folderPlus", "vlozit", () => C.vlozDoSpisuDialog(d, () => C.reload()));
+    if (!spis) add("Vložit do nového spisu", "folderPlus", "vlozit", () => C.zalozSpisDialog({ docId: d.id, vsId: d.vsId && D.vs(d.vsId) && D.vsLeaf(D.vs(d.vsId)) ? d.vsId : "", onDone: () => C.reload() }));
     add("Předat", "send", "edit", () => predejDialog(d));
     add("Znepřístupnit", "shieldX", "edit", () => C.znepristupniDialog("d:" + d.id, () => C.reload()));
     function act(r, msg) { if (UI.result(r, msg)) C.reload(); }
@@ -106,27 +189,9 @@
 
     if (acc === "identifikace") { wrap.appendChild(h("div", { style: { padding: "0 var(--sp-lg) var(--sp-lg)" } }, UI.kv([["Číslo jednací", d.cj], ["Identifikátor (JID)", d.jid]]))); return wrap; }
 
-    const tile = (k, v) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v == null || v === "" ? "–" : v));
+    const metaWhy = whyNot(d, "edit");
     const tabs = UI.tabs([
-      { id: "meta", label: "1. Metadata", render: () => h("div", { class: "tiles" }, [
-        tile("Číslo jednací (ČJ)", d.cj), tile("Identifikátor (JID)", d.jid),
-        tile("Věcná skupina", d.vsId ? D.vsLabel(d.vsId) : "–"),
-        tile("Skartační znak a lhůta", h("span", null, rv.label, rv.rok ? " (rok vyřazení " + rv.rok + ")" : "", rv.konflikt ? h("span", { class: "badge b-warn plain", style: { marginLeft: "6px" } }, "Konflikt") : null)),
-        tile(d.smer !== "prichozi" ? "Datum vyhotovení" : "Datum doručení", U.fmtDate(d.datumDoruceni || d.datumVytvoreni)),
-        tile(d.smer === "odchozi" ? "Způsob odeslání" : d.smer === "vlastni" ? "Způsob vzniku" : "Způsob doručení", d.smer === "odchozi" ? d.zpusobOdeslani : d.smer === "vlastni" ? "Vlastní tvorba v úřadu" : d.zpusobDoruceni),
-        tile("Směr", D.smerLabel[d.smer] || "Příchozí"),
-        tile("Zpracovatel", st.userName(d.zpracovatelId)),
-        tile("Spis", spis ? UI.spisLink(spis) : "Mimo spis"),
-        tile("Lhůta k vyřízení", d.lhutaVyrizeni ? U.fmtDate(d.lhutaVyrizeni) : "–"),
-        tile("Datum vyřízení", d.datumVyrizeni ? U.fmtDate(d.datumVyrizeni) : "–"),
-        tile("Druh dokumentu", d.druhId ? st.idx.druhy[d.druhId].nazev : "–"),
-        tile("Podoba", d.podoba === "analogova" ? "Analogová (" + d.pocetListu + " l.)" : "Digitální"),
-        d.fyzickeUmisteni ? tile("Fyzické umístění", d.fyzickeUmisteni) : null,
-        tile("Příloh", d.pocetPriloh), tile("Příjemce", st.userName(d.prijalId)),
-        d.vyber ? tile("Skartační řízení", C.vyberText(d.vyber)) : null,
-        d.instrukce ? tile("Pokyn zpracovateli", d.instrukce) : null,
-        (d.puvodniCj || []).length ? tile("Dřívější čísla jednací", d.puvodniCj.join(", ")) : null
-      ]) },
+      { id: "meta", label: "1. Metadata", render: () => metaTab(d, spis, rv, metaWhy, () => tabs.show("meta")) },
       { id: "komp", label: "2. Komponenty", render: () => {
         const seznam = !d.komponenty.length ? h("div", { class: "empty" }, d.podoba === "analogova" ? "Analogový dokument nemá digitální komponenty." : "Komponenty nejsou k dispozici.")
           : h("div", { class: "stack", style: { gap: "var(--sp-sm)" } }, d.komponenty.map((k) => h("div", { class: "file-row" }, ic("fileText"),
@@ -263,8 +328,13 @@
     if (!D.doc(id)) return;
     UI.detail.show("d:" + id, () => detail(D.doc(id)), { title: "Detail dokumentu", sticky: true, onClose });
   }
-  E.pages.dokumenty = { render, openDialog };
+  function openStacked(id) {
+    if (!D.doc(id)) return;
+    UI.detail.push("d:" + id, () => detail(D.doc(id)), { title: "Detail dokumentu" });
+  }
+  E.pages.dokumenty = { render, openDialog, openStacked };
 })(window.ESSL);
+
 
 
 

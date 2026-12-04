@@ -13,21 +13,21 @@
 
   function render() {
     const draft = st.state.koncept || {};
-    const F = { zpusob: draft.zpusob || "ISDS", datum: draft.datum || U.fmtDate(st.today()), listu: draft.listu || "1", priloh: draft.priloh || "0", vec: draft.vec || "", vsId: draft.vsId || "", zprac: draft.zprac || "u1", priorita: draft.priorita || "30", spisId: draft.spisId || "", novySpis: !!draft.novySpis, novySpisNazev: draft.novySpisNazev || "", umisteni: draft.umisteni || "Podatelna – příjmový box", odes: draft.odes ? D.osoba(draft.odes) : null };
+    const F = { zpusob: draft.zpusob || "ISDS", datum: /^\d{4}-\d{2}-\d{2}$/.test(draft.datum || "") ? draft.datum : (U.parseCz(draft.datum || "") || st.today()), druhZas: draft.druhZas || "Obyčejná zásilka", listu: draft.listu || "1", priloh: draft.priloh || "0", vec: draft.vec || "", vsId: draft.vsId || "", zprac: draft.zprac || "u1", priorita: draft.priorita || "30", spisId: draft.spisId || "", novySpis: !!draft.novySpis, novySpisNazev: draft.novySpisNazev || "", umisteni: draft.umisteni || "Podatelna – příjmový box", odes: draft.odes ? D.osoba(draft.odes) : null };
         const errs = {};
 
     /* --- 1 Základní údaje --- */
     const radios = h("div", { class: "radio-cards", role: "radiogroup", "aria-label": "Způsob doručení" }, ZPUSOBY.map((z) => h("label", { class: "radio-card" }, ic(z.icon), h("div", null, h("div", { class: "t" }, z.t), h("div", { class: "d" }, z.d)), h("input", { type: "radio", name: "zpusob", value: z.v, checked: F.zpusob === z.v, onchange: () => { F.zpusob = z.v; refreshMode(); } }))));
-    const datum = UI.input({ value: F.datum, placeholder: "D. M. RRRR", inputmode: "numeric", id: "f-datum" });
+    const datum = UI.dateIn({ value: F.datum, max: st.today(), id: "f-datum", "aria-label": "Datum doručení" });
     const datumErr = UI.errBox();
-    const datumPick = h("input", { type: "date", class: "sr-only", tabindex: "-1", "aria-hidden": "true", max: st.today(), onchange: (e) => { if (e.target.value) datum.value = U.fmtDate(e.target.value); } });
-    const datumWrap = h("div", { class: "input-icon" }, datum, h("button", { class: "icon-btn icon-btn-in", type: "button", "aria-label": "Vybrat datum z kalendáře", onclick: () => { try { datumPick.showPicker(); } catch (e) { datumPick.focus(); } } }, ic("calendar")), datumPick);
-    datum.addEventListener("blur", () => { const d = U.parseCz(datum.value); if (d) datum.value = U.fmtDate(d); });
+    const datumWrap = datum;
     const listu = UI.input({ type: "number", min: 0, value: F.listu });
     const listuErr = UI.errBox();
     const priloh = UI.input({ type: "number", min: 0, value: F.priloh });
     const vec = h("textarea", { class: "textarea", rows: 3, placeholder: "Stručný popis obsahu písemnosti…", maxlength: 500 }); vec.value = F.vec;
     const vecErr = UI.errBox();
+    const druhSel = UI.select(D.DRUHY_ZASILKY.map((x) => ({ v: x, l: x })), D.DRUHY_ZASILKY.indexOf(F.druhZas) >= 0 ? F.druhZas : D.DRUHY_ZASILKY[0], { id: "f-druh", "aria-label": "Druh zásilky" });
+    const druhField = UI.field("Druh zásilky (např. obyčejná, doporučená)", druhSel, { req: true });
     const listuField = UI.field("Počet listů", listu, { err: listuErr });
     const umisteni = UI.input({ value: F.umisteni });
     const umisteniField = UI.field("Fyzické umístění", umisteni);
@@ -76,13 +76,13 @@
 
     function refreshMode() {
       const analog = F.zpusob === "Listinná zásilka";
-      listuField.hidden = !analog; umisteniField.hidden = !analog;
+      listuField.hidden = !analog; umisteniField.hidden = !analog; druhField.hidden = !analog;
       filesErr.textContent = "";
     }
 
     /* --- odeslání --- */
     function collect() {
-      return { zpusob: F.zpusob = (U.$("input[name=zpusob]:checked", radios) || {}).value || F.zpusob, datum: datum.value, listu: listu.value, priloh: priloh.value, vec: vec.value, vsId: vsSel.value, zprac: zprac.value, priorita: prio.value, spisId: spisPick ? spisPick.id : "", novySpis: novySpisChk.querySelector("input").checked, novySpisNazev: novySpisNazev.value, umisteni: umisteni.value, odes: F.odes ? F.odes.id : null };
+      return { zpusob: F.zpusob = (U.$("input[name=zpusob]:checked", radios) || {}).value || F.zpusob, datum: datum.value, druhZas: druhSel.value, listu: listu.value, priloh: priloh.value, vec: vec.value, vsId: vsSel.value, zprac: zprac.value, priorita: prio.value, spisId: spisPick ? spisPick.id : "", novySpis: novySpisChk.querySelector("input").checked, novySpisNazev: novySpisNazev.value, umisteni: umisteni.value, odes: F.odes ? F.odes.id : null };
     }
     const saveBtn = UI.btn("Uložit koncept", { icon: "save", block: true, lg: true, onClick: () => { st.state.koncept = Object.assign(collect(), { files: files.map((f) => f.nazev) }); st.commit(); UI.toast("Koncept byl uložen. Soubory je po obnovení stránky nutné připojit znovu.", "ok"); } });
     const submitBtn = UI.btn("Zaevidovat a předat", { icon: "send", kind: "primary", block: true, lg: true, onClick: submit });
@@ -92,8 +92,8 @@
       const c = collect();
       let first = null;
       const bad = (ctl, err, msg) => { UI.setErr(ctl, err, msg); first = first || ctl; };
-      const dIso = U.parseCz(c.datum);
-      if (!dIso) bad(datum, datumErr, "Zadejte datum ve tvaru D. M. RRRR."); else if (dIso > st.today()) bad(datum, datumErr, "Datum doručení nesmí být v budoucnosti.");
+      const dIso = c.datum;
+      if (!dIso) bad(datum, datumErr, "Vyberte datum doručení."); else if (dIso > st.today()) bad(datum, datumErr, "Datum doručení nesmí být v budoucnosti.");
       if (!c.vec.trim()) bad(vec, vecErr, "Vyplňte věc / popis dokumentu.");
       if (!F.odes) { odesErr.textContent = "Dokument musí mít vazbu na odesílatele ve jmenném rejstříku (2.8.1)."; first = first || ta.input; }
       if (!c.vsId && !c.spisId) bad(vsSel, vsErr, "Vyberte věcnou skupinu.");
@@ -104,7 +104,7 @@
       if (files.some((f) => f.stav === "chyba")) { filesErr.textContent = "Odeberte nepřijaté soubory."; first = first || dz; }
       if (first) { first.focus(); UI.toast("Formulář obsahuje chyby – opravte označená pole.", "err"); return; }
       const dnu = parseInt(c.priorita, 10);
-      const form = { zpusob: c.zpusob, odesilatelId: F.odes.id, vec: c.vec, datumDoruceni: dIso, pocetListu: parseInt(c.listu, 10), pocetPriloh: parseInt(c.priloh, 10) || 0, vsId: c.spisId ? null : c.vsId, spisId: c.spisId || null, zpracovatelId: c.zprac, lhuta: dnu ? U.addDays(st.today(), dnu) : null, fyzickeUmisteni: c.umisteni,
+      const form = { zpusob: c.zpusob, odesilatelId: F.odes.id, vec: c.vec, datumDoruceni: dIso, druhZasilky: c.druhZas, pocetListu: parseInt(c.listu, 10), pocetPriloh: parseInt(c.priloh, 10) || 0, vsId: c.spisId ? null : c.vsId, spisId: c.spisId || null, zpracovatelId: c.zprac, lhuta: dnu ? U.addDays(st.today(), dnu) : null, fyzickeUmisteni: c.umisteni,
         komponenty: files.map((f, i) => ({ nazev: f.nazev, format: f.format, velikost: f.velikost, hash: f.hash, hlavni: i === 0 })) };
       if (c.novySpis && !c.spisId) form.noveSpis = { nazev: c.novySpisNazev.trim() || c.vec.trim().slice(0, 80), zpracovatelId: c.zprac, tsId: null };
       const v = D.vs(form.vsId);
@@ -133,7 +133,7 @@
         h("div", { class: "split wide-left", style: { alignItems: "start" } },
           h("div", { class: "stack" },
             h("section", { class: "card card-pad" }, h("div", { class: "row" }, h("span", { class: "badge b-primary" }, "PODATELNA"), h("span", { class: "muted body-sm" }, "Č. j. bude přiděleno po zaevidování")), h("h1", { class: "h-lg", style: { margin: "8px 0 6px" } }, "Příjem příchozího dokumentu"), h("p", { class: "muted" }, "Kompletní evidence doručeného dokumentu dle zákona č. 499/2004 Sb. Vyplňte povinná pole označená hvězdičkou a ztotožněte odesílatele ve jmenném rejstříku.")),
-            sec(1, "Základní údaje", [h("div", { class: "field" }, h("div", { class: "lbl" }, "Způsob doručení ", h("span", { class: "req" }, "*")), radios), h("div", { class: "form-grid" }, UI.field("Datum doručení (D. M. RRRR)", datumWrap, { req: true, err: datumErr, help: "Formát: den. měsíc. rok" }), listuField, UI.field("Počet příloh", priloh)), umisteniField, UI.field("Věc / popis dokumentu", vec, { req: true, err: vecErr })]),
+            sec(1, "Základní údaje", [h("div", { class: "field" }, h("div", { class: "lbl" }, "Způsob doručení ", h("span", { class: "req" }, "*")), radios), druhField, h("div", { class: "form-grid" }, UI.field("Datum doručení", datumWrap, { req: true, err: datumErr }), listuField, UI.field("Počet příloh", priloh)), umisteniField, UI.field("Věc / popis dokumentu", vec, { req: true, err: vecErr })]),
             sec(2, "Povinná vazba na odesílatele", [UI.field("Vyhledat subjekt ve jmenném rejstříku", ta.el, { req: true, err: odesErr }), h("div", { class: "row" }, newOsoba, delOsoba), odesBox], h("span", { class: "badge b-primary plain" }, "Jmenný rejstřík")),
             sec(3, "Komponenta / příloha", uploader.nodes)),
           h("div", { class: "stack" },

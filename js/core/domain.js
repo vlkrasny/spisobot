@@ -146,6 +146,8 @@
   D.docStavLabel = { otevrena: "Otevřený", vyrizena: "Vyřízený", uzavrena: "Uzavřený", znicena: "Zničený", prenesena: "Převedený" };
   D.spisStavLabel = { otevrena: "Otevřený", vyrizena: "Vyřízený", uzavrena: "Uzavřený", znicena: "Zničený", prenesena: "Převedený" };
 
+  /* Druh listinné zásilky (způsob převzetí u zásilky doručené v listinné podobě) */
+  D.DRUHY_ZASILKY = ["Obyčejná zásilka", "Doporučená zásilka", "Doporučená do vlastních rukou", "Doporučená s dodejkou", "Cenné psaní", "Balík", "Kurýrní služba", "Osobní předání"];
   D.docAllowedFormats = () => S().nastaveni.prijimaneFormaty;
   D.extToFormat = function (name) {
     const e = (String(name).split(".").pop() || "").toLowerCase();
@@ -153,21 +155,55 @@
   };
   D.formatAllowed = (fmt) => D.docAllowedFormats().indexOf(fmt) >= 0 || (fmt === "PDF/A-2b") || /^PDF/.test(fmt);
 
-  D.upravDoc = function (id, patch) {
+  /* Úprava metadat dokumentu. Číslo jednací a identifikátor (JID) se měnit nedají. `popis` (nepovinné) = popisky polí a formátování hodnot do protokolu. */
+  const DOC_EDIT_KEYS = ["vec", "vsId", "datumDoruceni", "datumVytvoreni", "zpusobDoruceni", "zpusobOdeslani", "druhZasilky", "zpracovatelId", "lhutaVyrizeni", "druhId", "pocetListu", "pocetPriloh", "fyzickeUmisteni", "instrukce"];
+  D.ZPUSOBY_DORUCENI = ["ISDS", "E-mail", "Listinná zásilka"];
+  D.upravDoc = function (id, patch, popis) {
     const d = D.doc(id);
     if (!d) return fail("Dokument neexistuje.");
     if (d.stav === "uzavrena" || d.stav === "znicena" || d.znepristupneno) return fail("Uzavřený dokument nelze upravovat (metadata jsou zafixována).");
     const sp = d.spisId && D.spis(d.spisId);
     if (sp && sp.stav === "uzavrena") return fail("Dokument je ve spisu, který je uzavřen.");
+    const emp = (v) => (v == null ? "" : v);
+    const keys = Object.keys(patch);
+    for (const k of keys) if (DOC_EDIT_KEYS.indexOf(k) < 0) return fail("Položku „" + k + "“ nelze upravit (číslo jednací a identifikátor jsou neměnné).");
+    const zmenene = keys.filter((k) => emp(patch[k]) !== emp(d[k]));
+    const isoDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+    for (const k of zmenene) {
+      const v = patch[k];
+      if (k === "vec" && !String(v || "").trim()) return fail("Věc (popis dokumentu) nesmí být prázdná.", { pole: k });
+      if (k === "vsId" && v) {
+        if (d.spisId) return fail("Dokument je ve spisu, věcná skupina se řídí spisem.", { pole: k });
+        const vs = D.vs(v);
+        if (!vs || !D.vsLeaf(vs) || !D.vsActive(vs)) return fail("Vyberte platnou (neuzavřenou) věcnou skupinu nejnižší úrovně.", { pole: k });
+        if (!vs.rezimId) return fail("Věcná skupina nemá přiřazen skartační režim.", { pole: k });
+      }
+      if (k === "datumDoruceni" || k === "datumVytvoreni") {
+        if (!isoDate(v)) return fail("Zadejte platné datum.", { pole: k });
+        if (v > st.today()) return fail("Datum nesmí být v budoucnosti.", { pole: k });
+      }
+      if (k === "lhutaVyrizeni" && v && !isoDate(v)) return fail("Zadejte platné datum lhůty.", { pole: k });
+      if (k === "zpusobDoruceni" && D.ZPUSOBY_DORUCENI.indexOf(v) < 0) return fail("Neplatný způsob doručení.", { pole: k });
+      if (k === "zpusobOdeslani" && v && !D.VYP_ZPUSOBY.some((z) => z.v === v) && v !== "ISDS") return fail("Neplatný způsob odeslání.", { pole: k });
+      if (k === "druhZasilky" && D.DRUHY_ZASILKY.indexOf(v) < 0) return fail("Vyberte druh zásilky.", { pole: k });
+      if (k === "druhId" && v && !I().druhy[v]) return fail("Druh dokumentu neexistuje.", { pole: k });
+      if (k === "zpracovatelId") { const u = S().users.find((x) => x.id === v); if (!u || !D.uzivatelAktivni(u)) return fail("Vyberte aktivního zpracovatele.", { pole: k }); }
+      if (k === "pocetPriloh" && !(Number.isInteger(v) && v >= 0 && v <= 999)) return fail("Počet příloh musí být celé číslo 0 až 999.", { pole: k });
+      if (k === "pocetListu" && !(Number.isInteger(v) && v >= 1 && v <= 9999)) return fail("Počet listů musí být celé číslo od 1.", { pole: k });
+      if ((k === "fyzickeUmisteni" || k === "instrukce") && String(v || "").length > 500) return fail("Text je příliš dlouhý (nejvýše 500 znaků).", { pole: k });
+    }
+    if (!zmenene.length) return ok({ beze: true });
     const zm = [];
-    Object.keys(patch).forEach((k) => { if (patch[k] !== d[k]) { zm.push(k + ": „" + (d[k] == null ? "" : d[k]) + "“ → „" + patch[k] + "“"); d[k] = patch[k]; } });
-    if (!zm.length) return ok({ beze: true });
+    zmenene.forEach((k) => {
+      const p = popis && popis[k], f = (v) => (emp(v) === "" ? "(prázdné)" : p && p[1] ? p[1](v) : v);
+      zm.push((p ? p[0] : k) + ": „" + f(d[k]) + "“ → „" + f(patch[k]) + "“");
+      d[k] = patch[k] === "" ? null : patch[k];
+    });
     d.posledniZmena = st.today();
     st.log("Změna metadat", d.cj, "Změněna metadata dokumentu: " + zm.join("; ") + ".");
     st.commit();
     return ok();
   };
-
   /* Přidání komponent (souborů) k existujícímu dokumentu. Metadata uzavřeného či vyřazeného dokumentu jsou zafixována. */
   D.pridejKomponenty = function (id, komps) {
     const doc = D.doc(id);
@@ -530,7 +566,7 @@
     if (!f.datumDoruceni) errs.push("Zadejte datum doručení.");
     else if (f.datumDoruceni > st.today()) errs.push("Datum doručení nesmí být v budoucnosti.");
     const analog = f.zpusob === "Listinná zásilka";
-    if (analog) { if (!(f.pocetListu >= 1)) errs.push("Zadejte počet listů listinné zásilky."); }
+    if (analog) { if (!(f.pocetListu >= 1)) errs.push("Zadejte počet listů listinné zásilky."); if (D.DRUHY_ZASILKY.indexOf(f.druhZasilky) < 0) errs.push("Vyberte druh zásilky (např. obyčejná, doporučená)."); }
     else if (!f.komponenty || !f.komponenty.length) errs.push("Připojte alespoň jednu komponentu (soubor).");
     const max = S().nastaveni.maxVelikostMB * 1048576;
     (f.komponenty || []).forEach((k) => {
@@ -549,7 +585,7 @@
       odesilatelId: odes.id, adresatId: null, jineOsoby: [], stav: "otevrena", vsId: v ? v.id : null, spisId: null, druhId: f.druhId || null,
       zpracovatelId: f.zpracovatelId || st.user().id, prijalId: st.user().id, datumDoruceni: f.datumDoruceni, zpusobDoruceni: f.zpusob,
       datumVytvoreni: null, datumVyrizeni: null, lhutaVyrizeni: f.lhuta || null, datumOdeslani: null, zpusobOdeslani: null,
-      podoba: analog ? "analogova" : "digitalni", pocetListu: analog ? f.pocetListu : 0, pocetPriloh: f.pocetPriloh || 0,
+      podoba: analog ? "analogova" : "digitalni", druhZasilky: analog ? f.druhZasilky : null, pocetListu: analog ? f.pocetListu : 0, pocetPriloh: f.pocetPriloh || 0,
       komponenty: [], instrukce: f.instrukce || "", kriz: [], pozastaveni: null, znepristupneno: null, vyrazeni: null,
       fyzickeUmisteni: analog ? (f.fyzickeUmisteni || "Podatelna – příjmový box") : "", posledniZmena: f.datumDoruceni, puvodniCj: [], pristup: null, klicovaSlova: []
     };
@@ -563,7 +599,7 @@
       d.komponenty.push(kk);
     });
     S().docs.push(d);
-    st.log("Příjem", d.cj, "Zaevidování dokumentu (" + f.zpusob + ") od odesílatele " + (odes.nazev || odes.jmeno + " " + odes.prijmeni) + ", přiděleno číslo jednací " + d.cj + ", komponent: " + d.komponenty.length + ".");
+    st.log("Příjem", d.cj, "Zaevidování dokumentu (" + f.zpusob + (analog ? ", " + f.druhZasilky.toLowerCase() : "") + ") od odesílatele " + (odes.nazev || odes.jmeno + " " + odes.prijmeni) + ", přiděleno číslo jednací " + d.cj + ", komponent: " + d.komponenty.length + ".");
     if (podepsano) st.log("Ověření podpisu", d.cj, "Zajišťovací prvek ověřen (PostSignum QCA 4), platnost potvrzena.");
     let vk = null;
     if (v && v.typove && f.noveSpis) {

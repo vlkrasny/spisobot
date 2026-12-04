@@ -71,18 +71,22 @@
     rec.ctl.body.replaceChildren(build());
     [rec.ctl.el, rec.ctl.body].forEach((e, i) => { e.scrollTop = sc[i]; });
   };
+  const fillAll = () => { fill(det, det.build); det.stack.slice().forEach((r) => fill(r, r.build)); };
   UI.detail = {
     begin(pageId) { detSeen = false; detPage = pageId || null; },
     /* Detail otevřený „natrvalo“ (sticky) z jiné než seznamové stránky (např. z Přehledu) přežije
        překreslení téže stránky; při přechodu na jinou obrazovku se zavře. */
     end() {
-      if (detSeen || !det) return;
-      if (det.sticky && det.page === detPage) fill(det, det.build); else UI.detail.hide();
+      if (detSeen || !det) { if (det && detSeen) det.stack.slice().forEach((r) => fill(r, r.build)); return; }
+      if (det.sticky && det.page === detPage) fillAll(); else UI.detail.hide();
     },
     isOpen: () => !!det,
     hide() {
       if (!det) return;
-      const d = det; det = null; d.ctl.close(null);
+      const d = det; det = null;
+      d.stack.slice().forEach((r) => { r.dead = true; r.ctl.close(null); });
+      d.stack.length = 0;
+      d.ctl.close(null);
     },
     /* key – identita entity; build() vrací obsah; o.title, o.onClose (volá se jen při zavření uživatelem) */
     show(key, build, o) {
@@ -94,13 +98,32 @@
         return det.ctl;
       }
       UI.detail.hide();
-      const rec = { key, onClose: o.onClose, ctl: null, build, sticky: !!o.sticky, page: detPage };
+      const rec = { key, onClose: o.onClose, ctl: null, build, sticky: !!o.sticky, page: detPage, stack: [] };
       rec.ctl = UI.modal({ title: o.title || "Detail", size: "detail", autofocus: false, body: [build()], onClose: () => {
         if (det !== rec) return;
         det = null;
+        rec.stack.slice().forEach((r) => { r.dead = true; r.ctl.close(null); }); rec.stack.length = 0;
         if (rec.onClose) rec.onClose();
       } });
       det = rec;
+      return rec.ctl;
+    },
+    /* Další detail otevřený nad již otevřeným (např. dokument nad spisem). Odkaz na entitu, která
+       je v zásobníku, zavře vše nad ní. Po překreslení stránky se obsah všech dialogů obnoví. */
+    push(key, build, o) {
+      o = o || {};
+      if (!det) return UI.detail.show(key, build, o);
+      if (det.key === key) { det.stack.slice().forEach((r) => { r.dead = true; r.ctl.close(null); }); return det.ctl; }
+      const at = det.stack.findIndex((r) => r.key === key);
+      if (at >= 0) { det.stack.slice(at + 1).forEach((r) => { r.dead = true; r.ctl.close(null); }); fill(det.stack[at], build); return det.stack[at].ctl; }
+      const rec = { key, build, ctl: null, dead: false };
+      rec.ctl = UI.modal({ title: o.title || "Detail", size: "detail", autofocus: false, body: [build()], onClose: () => {
+        if (!det) return;
+        const k = det.stack.indexOf(rec);
+        if (k >= 0) det.stack.splice(k, 1);
+        if (!rec.dead) { det.stack.slice(k).forEach((r) => { r.dead = true; r.ctl.close(null); }); det.stack.length = Math.min(det.stack.length, Math.max(k, 0)); }
+      } });
+      det.stack.push(rec);
       return rec.ctl;
     }
   };
@@ -128,8 +151,16 @@
   };
   UI.iconBtn = (icon, label, onClick) => h("button", { class: "icon-btn", type: "button", "aria-label": label, title: label, onclick: onClick }, ic(icon));
   UI.link = (text, href, cls) => h("a", { class: cls || "id", href }, text);
-  UI.docLink = (d) => h("a", { class: "id", href: "#/dokumenty/" + d.id }, d.cj);
-  UI.spisLink = (s) => h("a", { class: "id", href: "#/spisy/" + s.id }, s.znacka);
+  /* Uvnitř otevřeného detailu se entita otevře v dalším dialogu nad ním; jinde odkaz přejde na stránku. */
+  UI.stackedClick = (page, id) => (ev) => {
+    if (!UI.detail.isOpen() || !ev.currentTarget.closest("dialog")) return;
+    const pg = E.pages[page];
+    if (!pg || !pg.openStacked) return;
+    ev.preventDefault();
+    pg.openStacked(id);
+  };
+  UI.docLink = (d) => h("a", { class: "id", href: "#/dokumenty/" + d.id, onclick: UI.stackedClick("dokumenty", d.id) }, d.cj);
+  UI.spisLink = (s) => h("a", { class: "id", href: "#/spisy/" + s.id, onclick: UI.stackedClick("spisy", s.id) }, s.znacka);
 
   const STAV = { otevrena: ["b-open", "Otevřený"], vyrizena: ["b-done", "Vyřízený"], uzavrena: ["b-closed", "Uzavřený"], znicena: ["b-destroyed", "Zničený"], prenesena: ["b-destroyed", "Předaný archivu"] };
   UI.stavBadge = function (e) {
@@ -348,4 +379,5 @@
     return "za " + dnu + " " + U.plural(dnu, "den", "dny", "dní");
   };
 })(window.ESSL = window.ESSL || {});
+
 

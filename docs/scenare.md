@@ -63,8 +63,11 @@ V�echny zm�ny se zapisuj� do transak�n�ho protokolu jako �Konfigurac
 3. **Exportovat CSV** st�hne aktu�ln� v�b�r, **Exportovat PDF** otev�e n�hled k tisku (v dialogu tisku zvolte Ulo�it jako PDF).
 4. U dokument� ve spisech s ��slem jednac�m ze spisov� zna�ky je p�vodn� �J vid�t v tooltipu.
 
-
-
-
-
+## Výpravna (role Podatelna nebo Zpracovatel)
+1. Otevřete **Výpravna**: ukazatele (K odeslání, Odesláno dnes, Čeká na dodejku, Nedoručeno / Vráceno), filtr podle způsobu doručení a stavu a tabulka odchozích zásilek s panelem **Detail vypravení**.
+2. **Nové vypravení** založí odchozí dokument s číslem jednacím. Způsob doručení se kontroluje proti údajům adresáta ve jmenném rejstříku (ID datové schránky, e-mail, adresa).
+3. U zásilky ve stavu „Připraveno k odeslání“ zvolte **Odeslat zásilku**, nebo **Zařadit do hromadné dávky**. Označením více zásilek v tabulce je lze **Odeslat hromadně** a vytisknout **podací arch**.
+4. Odeslanou zásilku potvrdíte tlačítkem **Zaznamenat doručení** (dodejka), nebo **Zaznamenat vrácení zásilky** s důvodem.
+5. Vrácenou zásilku (ČJ-2025/01539) vyřešíte tlačítkem **Řešit**: zvolíte nový způsob doručení a zásilka se vrátí do stavu „Připraveno k odeslání“.
+6. **Náhled obálky / průvodky** zobrazí tiskovou podobu. Ostatní role vidí Výpravnu pouze ke čtení.
 

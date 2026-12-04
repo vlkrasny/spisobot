@@ -1,4 +1,4 @@
-﻿# eSSL Správa – funkční demo spisové služby
+﻿# Spisobot – funkční demo spisové služby
 
 Klikací demonstrace elektronického systému spisové služby podle Národního standardu pro elektronické systémy spisové služby (NSESSS, VMV č. 85/2024). Vznikla podle devíti návrhů obrazovek (HTML + PNG) ve složce nad tímto adresářem a podle `DESIGN.md`.
 
@@ -31,6 +31,7 @@ Aktivní role se v aplikaci nepřepíná; výchozí je Zpracovatel a jinou lze p
 | `#/denik` | Podací deník (přehled čísel jednacích, filtry, export CSV a tisk do PDF) | `podaci_denik` |
 | `#/spisy` (`#/spisy/:id`) | Spisy, detail spisu v dialogu, vkládání a vyjímání dokumentů, křížové odkazy | `spisy` |
 | `#/prijem` | Příjem příchozího dokumentu | `podatelna` |
+| `#/vypravna` | Výpravna: odchozí zásilky, odesílání, hromadné dávky, doručení a vrácení, tisk podacího archu a obálky | `vypravna.manage` (zpracovatel, podatelna) |
 | `#/plan` | Spisový a skartační plán | `spisovy_plan` |
 | `#/vyhledavani` | Pokročilé vyhledávání (sestavovač podmínek) | `vyhledavani` |
 | `#/spisovna` | Spisovna: kandidáti s uplynulou skartační lhůtou, konflikty režimů, pozastavení, externí události | `spisovna` |
@@ -61,6 +62,7 @@ essl-demo/
 │  │  ├─ domain.js         dokumenty, spisy, režimy, znepřístupnění, příjem
 │  │  ├─ domain-plan.js    spisový plán, skartační režimy, jmenný rejstřík
 │  │  ├─ domain-skartace.js skartační řízení (stavový automat 0 až 8)
+│  │  ├─ domain-vypravna.js  výpravna (stavy zásilky, dávky, doručení)
 │  │  ├─ domain-admin.js   uživatelé, role, uzly, číselníky, nastavení, integrace
 │  │  ├─ ui.js             komponenty (tabulka, dialogy, formuláře, našeptávač)
 │  │  └─ router.js         rozvržení aplikace, hash router, rychlé hledání
@@ -91,6 +93,7 @@ Zdrojový kód nemá žádnou závislost. Stránky se registrují do `window.ESS
 - Soubory se nenahrávají na server. Ukládá se jen název, velikost a otisk SHA-256. Pro vyzkoušení je v příjmu tlačítko „Přidat ukázkový soubor (demo)“.
 - LocalStorage má kapacitu kolem 5 MB, demo s tím počítá.
 - Demo nenahrazuje atestaci ani certifikaci podle NSESSS.
+
 
 
 

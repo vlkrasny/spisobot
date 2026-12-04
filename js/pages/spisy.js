@@ -219,7 +219,7 @@
     const kriz = (s.kriz || []).map((k) => ({ k, o: D.spis(k.spisId) })).filter((x) => x.o && !R.hidden(x.o));
     const addWhy = !R.can("spis.edit") ? R.denyReason("spis.edit") : s.stav === "uzavrena" ? "Do uzavřeného spisu nelze přidávat odkazy (3.4.6)." : "";
     wrap.appendChild(UI.card("Křížové odkazy na související spisy", "link", h("div", { class: "list-card" }, kriz.length ? kriz.map((x) => h("div", { class: "item-card", style: { display: "flex", gap: "12px", alignItems: "center" } },
-      h("a", { href: "#/spisy/" + x.o.id, style: { flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" } }, h("div", { class: "link mono" }, x.o.znacka), h("div", { class: "trunc" }, x.o.nazev), h("div", { class: "muted body-sm" }, (x.k.typ === "pevny" ? "Pevný odkaz" : "Volný odkaz") + (x.k.popis ? " – " + x.k.popis : ""))),
+      h("a", { href: "#/spisy/" + x.o.id, onclick: UI.stackedClick("spisy", x.o.id), style: { flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" } }, h("div", { class: "link mono" }, x.o.znacka), h("div", { class: "trunc" }, x.o.nazev), h("div", { class: "muted body-sm" }, (x.k.typ === "pevny" ? "Pevný odkaz" : "Volný odkaz") + (x.k.popis ? " – " + x.k.popis : ""))),
       UI.iconBtn("minusCircle", "Odebrat odkaz na " + x.o.znacka, async () => {
         if (s.stav === "uzavrena") { UI.toast("Z uzavřeného spisu nelze odkazy odebírat (3.4.6).", "warn"); return; }
         let duvod = "";
@@ -295,7 +295,11 @@
     if (!D.spis(id)) return;
     UI.detail.show("s:" + id, () => h("div", { class: "detail-pad", style: { background: "var(--bg)" } }, detail(D.spis(id))), { title: "Detail spisu", sticky: true, onClose });
   }
-  E.pages.spisy = { render, openDialog };
+  function openStacked(id) {
+    if (!D.spis(id)) return;
+    UI.detail.push("s:" + id, () => detail(D.spis(id)), { title: "Detail spisu" });
+  }
+  E.pages.spisy = { render, openDialog, openStacked };
 })(window.ESSL);
 
 

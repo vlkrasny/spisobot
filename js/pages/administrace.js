@@ -207,7 +207,7 @@
           if (!r.ok) { err.textContent = r.error; return; }
           err.textContent = ""; UI.toast(r.zmeny.length ? "Parametry byly uloženy." : "Parametry se nezměnily.", r.zmeny.length ? "ok" : "info"); C.reload();
         } }))));
-    const info = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, ic("info"), "O systému")), h("div", { class: "card-pad" }, UI.kv([["Verze systému", "eSSL v4.2 (demo)"], ["Původce", "Městský úřad Horní Lhota"], ["Standard", "NSESSS – VMV č. 85/2024"], ["Časová zóna", "Europe/Prague"], ["Demonstrační čas", U.fmtDateTime(st.nowIso())], ["Hash transakčního protokolu", h("span", { class: "mono" }, st.state.logHeadHash.slice(0, 20) + "…")]])));
+    const info = h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, ic("info"), "O systému")), h("div", { class: "card-pad" }, UI.kv([["Verze systému", "Spisobot v4.2 (demo)"], ["Původce", "Městský úřad Horní Lhota"], ["Standard", "NSESSS – VMV č. 85/2024"], ["Časová zóna", "Europe/Prague"], ["Demonstrační čas", U.fmtDateTime(st.nowIso())], ["Hash transakčního protokolu", h("span", { class: "mono" }, st.state.logHeadHash.slice(0, 20) + "…")]])));
     return h("div", { class: "stack", style: { gap: "var(--gutter)" } },
       h("div", { class: "note" }, ic("info"), h("div", null, "Integrace jsou v demu simulované, ke skutečným systémům se nepřipojuje.")),
       h("div", { class: "grid", style: { gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" } }, cards),
@@ -233,7 +233,7 @@
       { id: "sys", label: "Systém a ISDS", render: () => tabSystem(can, why) }
     ], ui.tab, (id) => { ui.tab = id; });
     return h("div", { class: "page" },
-      UI.pageHead({ eyebrow: "SYSTÉMOVÁ SPRÁVA", title: "Administrace", sub: "Správa uživatelů, rolí, spisových uzlů, číselníků a systémových parametrů eSSL.",
+      UI.pageHead({ eyebrow: "SYSTÉMOVÁ SPRÁVA", title: "Administrace", sub: "Správa uživatelů, rolí, spisových uzlů, číselníků a systémových parametrů Spisobotu.",
         tools: [UI.btn("Export konfigurace", { icon: "download", disabled: !can, title: why, onClick: () => { U.download("essl_konfigurace.json", "application/json", D.exportKonfigurace()); st.log("Konfigurace", "Administrace", "Export konfigurace systému (JSON)."); st.commit(); UI.toast("Konfigurace byla exportována.", "ok"); } }),
           UI.btn("Nový uživatel", { icon: "userPlus", kind: "primary", disabled: !can, title: why, onClick: () => userDialog(null) })] }),
       can ? null : UI.banner("info", "Zobrazení pouze pro čtení", "Administraci systému smí provádět pouze Správce spisové služby. Pro provedení změn je nutné mít přidělenou tuto roli."),
@@ -246,6 +246,7 @@
   }
   E.pages.administrace = { render };
 })(window.ESSL);
+
 
 
 

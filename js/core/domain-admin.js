@@ -198,7 +198,7 @@
   D.exportKonfigurace = function () {
     const s = S();
     return JSON.stringify({
-      vygenerovano: st.nowIso(), system: "eSSL Správa (demo) v4.2",
+      vygenerovano: st.nowIso(), system: "Spisobot (demo) v4.2",
       uzivatele: s.users.map((u) => ({ id: u.id, jmeno: u.jmeno, email: u.email, login: u.login, uzel: u.uzel, role: rolesOf(u), stav: u.stav })),
       spisoveUzly: s.uzly, ciselniky: s.ciselniky.map((c) => ({ id: c.id, nazev: c.nazev, zdroj: c.zdroj, aktualizace: c.aktualizace, polozky: c.polozky })),
       nastaveni: s.nastaveni,

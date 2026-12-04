@@ -242,14 +242,15 @@
     let picked = null;
     const ta = UI.typeahead({ placeholder: "Spisová značka nebo název spisu…", search: (q) => { const f = U.fold(q); return st.state.spisy.filter((s) => s.stav === "otevrena" && !R.hidden(s) && (!f || U.fold(s.znacka + " " + s.nazev).indexOf(f) >= 0)).map((s) => ({ id: s.id, label: s.znacka + " – " + s.nazev, sub: D.vsLabel(s.vsId), spis: s })); }, onPick: (it) => { picked = it; } });
     const note = h("div", { class: "note" }, ic("info"), h("div", null, "Vložit lze pouze do otevřeného spisu. Dokument bude zatříděn do věcné skupiny spisu. U věcných skupin s číslem jednacím ze spisové značky se dokumentu přidělí nové číslo jednací."));
-    return UI.modal({ title: "Vložit dokument do spisu", body: [h("p", null, h("strong", null, doc.cj), " – ", doc.vec), UI.field("Spis", ta.el, { req: true }), note,
-      h("div", null, UI.btn("Založit nový spis…", { icon: "folderPlus", onClick: () => { C.zalozSpisDialog({ docId: doc.id, vsId: doc.vsId && D.vs(doc.vsId) && D.vsLeaf(D.vs(doc.vsId)) ? doc.vsId : "", onDone: (s) => { if (onDone) onDone(s); } }); } }))],
+    const dlg = UI.modal({ title: "Vložit dokument do spisu", body: [h("p", null, h("strong", null, doc.cj), " – ", doc.vec), UI.field("Spis", ta.el, { req: true }), note,
+      h("div", null, UI.btn("Založit nový spis…", { icon: "folderPlus", onClick: () => { C.zalozSpisDialog({ docId: doc.id, vsId: doc.vsId && D.vs(doc.vsId) && D.vsLeaf(D.vs(doc.vsId)) ? doc.vsId : "", onDone: (s) => { dlg.close(null); if (onDone) onDone(s); } }); } }))],
       buttons: [{ label: "Zrušit", value: null }, { label: "Vložit", kind: "primary", icon: "folder", onClick: (c) => {
         if (!picked) { UI.toast("Vyberte spis ze seznamu.", "warn"); return false; }
         const r = D.vlozDoSpisu(doc.id, picked.id);
         if (!UI.result(r, "Dokument byl vložen do spisu " + picked.spis.znacka + ".")) return false;
         if (onDone) onDone(picked.spis);
       } }] });
+    return dlg;
   };
 
   /* ---------- znepřístupnění ---------- */
@@ -265,6 +266,7 @@
   /* ---------- tisk / export ---------- */
   C.csv = function (name, rows) { U.download(name, "text/csv", U.csv(rows)); };
 })(window.ESSL);
+
 
 
 

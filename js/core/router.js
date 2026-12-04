@@ -8,7 +8,7 @@
   let shell = {};
   let lastBlocked = "";
 
-  const TITLES = { prehled: "Přehled", dokumenty: "Dokumenty", spisy: "Spisy", prijem: "Podatelna", denik: "Podací deník", plan: "Spisový a skartační plán", vyhledavani: "Vyhledávání", spisovna: "Spisovna", skartace: "Skartační řízení", rejstrik: "Jmenný rejstřík", protokol: "Transakční protokol", administrace: "Administrace" };
+  const TITLES = { prehled: "Přehled", dokumenty: "Dokumenty", spisy: "Spisy", prijem: "Podatelna", vypravna: "Výpravna", denik: "Podací deník", plan: "Spisový a skartační plán", vyhledavani: "Vyhledávání", spisovna: "Spisovna", skartace: "Skartační řízení", rejstrik: "Jmenný rejstřík", protokol: "Transakční protokol", administrace: "Administrace" };
 
   function parse() {
     const raw = (location.hash || "#/prehled").replace(/^#\/?/, "");
@@ -32,7 +32,7 @@
   function buildShell(root) {
     const nav = h("nav", { class: "nav", "aria-label": "Hlavní navigace" });
     const sidebar = h("aside", { class: "sidebar", id: "sidebar" },
-      h("div", { class: "sidebar-top" }, h("div", { class: "brand" }, ic("landmark"), h("span", null, "eSSL Správa")), nav),
+      h("div", { class: "sidebar-top" }, h("div", { class: "brand" }, ic("landmark"), h("span", null, "Spisobot")), nav),
       h("div", { class: "role-box" }, h("div", { class: "k" }, "Přihlášený uživatel"), h("div", { class: "v" }, h("span", { class: "dot" }), h("span", { id: "user-name" })), h("div", { class: "muted body-sm", id: "user-role", style: { marginTop: "2px" } })));
     const crumbs = h("nav", { class: "crumbs", "aria-label": "Drobečková navigace" });
     const themeBtn = h("button", { class: "icon-btn", type: "button", onclick: () => { st.ui.theme = st.ui.theme === "dark" ? "light" : "dark"; st.saveUi(); applyTheme(); } });
@@ -124,7 +124,7 @@
     if (!st.ui.demoAck) shell.main.appendChild(demoNotice());
     shell.main.appendChild(node);
     UI.detail.end();
-    document.title = crumbs[crumbs.length - 1].label + " – eSSL & spisovna (demo)";
+    document.title = crumbs[crumbs.length - 1].label + " – Spisobot (demo)";
     if (!force || router.current !== id + "/" + (r.param || "")) { window.scrollTo(0, 0); shell.main.focus({ preventScroll: true }); }
     router.current = id + "/" + (r.param || "");
   }
@@ -180,6 +180,7 @@
     render(false);
   };
 })(window.ESSL = window.ESSL || {});
+
 
 
 

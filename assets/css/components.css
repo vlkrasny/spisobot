@@ -285,3 +285,22 @@ dialog.palette::backdrop { background: var(--scrim); }
 .chip.kw .kw-x svg { width: 12px; height: 12px; }
 .kw-add { display: inline-flex; align-items: center; gap: 6px; }
 .kw-input { width: 200px; min-height: 30px; padding-top: 3px; padding-bottom: 3px; }
+
+/* lišta „Připojit k dokumentu“ zůstává viditelná při posunu dialogu */
+.attach-bar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; margin: 4px calc(var(--sp-lg, 16px) * -1) calc(var(--sp-lg, 16px) * -1); padding: 12px var(--sp-lg, 16px); background: var(--surface); border-top: 2px solid var(--primary); border-radius: 0 0 var(--r-lg, 10px) var(--r-lg, 10px); }
+.attach-bar .btn { font-weight: 700; }
+
+/* Záložka Metadata dokumentu: řádky „název – hodnota“ */
+.meta-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-md); flex-wrap: wrap; }
+.meta-list { display: flex; flex-direction: column; border: 1px solid var(--border, rgba(127,127,127,.25)); border-radius: var(--r-lg); overflow: hidden; }
+.meta-row { display: grid; grid-template-columns: minmax(150px, 220px) 1fr; gap: var(--sp-md); padding: 10px var(--sp-md); align-items: start; }
+.meta-row + .meta-row { border-top: 1px solid var(--border, rgba(127,127,127,.2)); }
+.meta-row:nth-child(even) { background: var(--bg); }
+.meta-row .k { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-2); padding-top: 8px; }
+.meta-list:not(.editing) .meta-row .k { padding-top: 0; }
+.meta-row .v { font-size: 14px; word-break: break-word; min-width: 0; }
+.meta-row .v .input, .meta-row .v .select, .meta-row .v .textarea { width: 100%; }
+.meta-row.ro .v { color: var(--text-2); padding-top: 8px; }
+.meta-ro { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin-top: 2px; }
+.meta-ro svg { width: 12px; height: 12px; flex: none; }
+@media (max-width: 640px) { .meta-row { grid-template-columns: 1fr; gap: 4px; } .meta-row .k { padding-top: 0; } }

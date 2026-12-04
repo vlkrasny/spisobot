@@ -22,7 +22,7 @@
     loadUi();
     let st = null;
     try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) { st = null; }
-    if (!st || st.v !== 6 || !st.users) st = E.seed.build();
+    if (!st || st.v !== 8 || !st.users) st = E.seed.build();
     store.state = st;
     if (st.clock.offset === undefined) st.clock.offset = U.parse(E.seed.NOW).getTime() - Date.now();
     store.reindex();

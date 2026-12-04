@@ -9,6 +9,7 @@
     { id: "dokumenty", label: "Dokumenty", icon: "file", path: "#/dokumenty" },
     { id: "spisy", label: "Spisy", icon: "folder", path: "#/spisy" },
     { id: "prijem", label: "Podatelna", icon: "inbox", path: "#/prijem" },
+    { id: "vypravna", label: "Výpravna", icon: "send", path: "#/vypravna" },
     { id: "denik", label: "Podací deník", icon: "bookOpen", path: "#/denik" },
     { id: "plan", label: "Spisový a skartační plán", icon: "network", path: "#/plan" },
     { id: "vyhledavani", label: "Vyhledávání", icon: "search", path: "#/vyhledavani" },
@@ -20,15 +21,16 @@
   ];
 
   const ROLE_MENU = {
-    zpracovatel: ["prehled", "dokumenty", "spisy", "prijem", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"],
-    podatelna: ["prehled", "dokumenty", "spisy", "prijem", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"],
-    spravce: ["prehled", "dokumenty", "spisy", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"],
-    posuzovatel: ["prehled", "dokumenty", "spisy", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"]
+    zpracovatel: ["prehled", "dokumenty", "spisy", "prijem", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"],
+    podatelna: ["prehled", "dokumenty", "spisy", "prijem", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"],
+    spravce: ["prehled", "dokumenty", "spisy", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"],
+    posuzovatel: ["prehled", "dokumenty", "spisy", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"]
   };
 
   const ACTIONS = {
     "doc.create": ["zpracovatel", "podatelna"],
     "doc.edit": ["zpracovatel", "podatelna", "spravce"],
+    "vypravna.manage": ["zpracovatel", "podatelna"],
     "spis.create": ["zpracovatel", "spravce"],
     "spis.edit": ["zpracovatel", "spravce"],
     "plan.edit": ["spravce"],
@@ -48,6 +50,7 @@
     "admin.manage": "Administraci systému smí provádět pouze Správce spisové služby.",
     "protokol.view": "Transakční protokol je dostupný správci a posuzovateli.",
     "doc.create": "Zaevidovat dokument smí podatelna nebo zpracovatel.",
+    "vypravna.manage": "Zásilky ve Výpravně vypravuje podatelna nebo zpracovatel; ostatní role mají zobrazení pouze pro čtení.",
     "rejstrik.merge": "Sloučit záznamy smí podatelna nebo správce.",
     "rejstrik.destroy": "Zničit záznam jmenného rejstříku smí pouze správce.",
     "znepristupnit.zpristupnit": "Zpřístupnit entitu smí pouze posuzovatel skartační operace."
