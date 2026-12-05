@@ -304,3 +304,8 @@ dialog.palette::backdrop { background: var(--scrim); }
 .meta-ro { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin-top: 2px; }
 .meta-ro svg { width: 12px; height: 12px; flex: none; }
 @media (max-width: 640px) { .meta-row { grid-template-columns: 1fr; gap: 4px; } .meta-row .k { padding-top: 0; } }
+
+/* Druh dokumentu: doručený × vlastní */
+.b-druh-dor { background: var(--st-open-bg); color: var(--st-open-fg); }
+.b-druh-vl { background: color-mix(in srgb, var(--primary) 14%, var(--surface)); color: var(--primary); }
+.badge.b-druh-dor svg, .badge.b-druh-vl svg { width: 12px; height: 12px; margin-right: 4px; vertical-align: -1px; }
