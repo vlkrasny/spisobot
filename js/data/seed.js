@@ -19,20 +19,21 @@
   function build() {
     const R = rng(20250515);
     const pick = (arr) => arr[Math.floor(R() * arr.length)];
-    const S = { v: 8 };
+    const S = { v: 13 };
 
     /* ---------- uživatelé a role ---------- */
     // role = primární role (pro přepínač rolí v demu), roles = všechny přidělené role (Administrace)
     const usr = (id, jmeno, roles, uzel, email, login, posl, o) => Object.assign({ id, jmeno, role: roles[0], roles, uzel, email, login, posledniPrihlaseni: posl, stav: "aktivni", vytvoreno: "2023-01-09" }, o || {});
     S.users = [
-      usr("u1", "Ing. Petra Novotná", ["zpracovatel"], "Odbor výstavby a ÚP", "p.novotna@horni-lhota.example", "novotna.p", "2025-05-15T08:14:00"),
+      usr("u1", "Ing. Petra Novotná", ["zpracovatel", "podatelna", "spravce", "posuzovatel", "pracovnik_spisovny"], "Odbor výstavby a ÚP", "p.novotna@horni-lhota.example", "novotna.p", "2025-05-15T08:14:00", { souhrnRoli: true }),
       usr("u2", "Mgr. Jana Horáková", ["zpracovatel"], "Odbor financí a dotací", "j.horakova@horni-lhota.example", "horakova.j", "2025-05-14T16:40:00"),
       usr("u3", "Bc. Tomáš Dvořák", ["podatelna"], "Podatelna", "t.dvorak@horni-lhota.example", "dvorak.t", "2025-05-15T07:52:00"),
       usr("u4", "Ing. Petr Novotný", ["spravce"], "Odbor informatiky", "p.novotny@horni-lhota.example", "novotny.p", "2025-05-15T09:30:00"),
       usr("u5", "JUDr. Eva Králová", ["posuzovatel", "spravce"], "Spisovna", "e.kralova@horni-lhota.example", "kralova.e", "2025-05-14T14:05:00"),
       usr("u6", "Ing. Lucie Veselá", ["zpracovatel", "podatelna"], "Odbor životního prostředí", "l.vesela@horni-lhota.example", "vesela.l", "2025-05-12T09:03:00", { vytvoreno: "2025-04-22" }),
       usr("u7", "Tomáš Horák", ["zpracovatel"], "Odbor financí a dotací", "t.horak@horni-lhota.example", "horak.t", "2025-03-02T11:28:00", { stav: "neaktivni", vytvoreno: "2022-06-01" }),
-      usr("u8", "Mgr. Martin Procházka", ["zpracovatel"], "Odbor správních agend", "m.prochazka@horni-lhota.example", "prochazka.m", "2025-05-13T15:22:00", { vytvoreno: "2025-05-02" })
+      usr("u8", "Mgr. Martin Procházka", ["zpracovatel"], "Odbor správních agend", "m.prochazka@horni-lhota.example", "prochazka.m", "2025-05-13T15:22:00", { vytvoreno: "2025-05-02" }),
+      usr("u9", "Ladislav Kratochvíl, DiS.", ["pracovnik_spisovny"], "Spisovna", "l.kratochvil@horni-lhota.example", "kratochvil.l", "2025-05-15T08:05:00", { vytvoreno: "2024-09-02" })
     ];
     let uzn = 0;
     const uz = (nazev, vedouci, popis, o) => Object.assign({ id: "uz" + ++uzn, nazev, vedouci, popis: popis || "", aktivni: true }, o || {});
@@ -61,8 +62,7 @@
       rez("r-s10", "S", 10, "Rok uzavření spisu"),
       rez("r-s10v", "S", 10, "Rok vyřízení spisu"),
       rez("r-s10e", "S", 10, "Externí událost: po skončení platnosti smlouvy", { externi: true, kontrolaLet: 2 }),
-      rez("r-v10", "V", 10, "Rok uzavření spisu", { legacy: true }),
-      rez("r-v15", "V", 15, "Rok uzavření spisu", { legacy: true })
+      rez("r-s15", "S", 15, "Rok uzavření spisu")
     ];
 
     /* ---------- spisový plán a věcné skupiny ---------- */
@@ -78,7 +78,7 @@
       vs("vs100_3", "100.3", "Běžná korespondence", "vs100", "r-s5", { popis: "Běžná korespondence bez zvláštního zatřídění." }),
       vs("vs200", "200", "Stavební a investiční činnost", null),
       vs("vs200_1", "200.1", "Stavební řízení", "vs200", null, { typove: true, popis: "Územní rozhodnutí, stavební povolení, kolaudační souhlasy a související dokumentace stavebních řízení. Vede se jako typové spisy podle jednotlivých staveb." }),
-      vs("vs200_2", "200.2", "Dotace a finanční podpory", "vs200", "r-v15", { popis: "Žádosti o dotace, vyúčtování a kontroly poskytnutých podpor." }),
+      vs("vs200_2", "200.2", "Dotace a finanční podpory", "vs200", "r-s15", { popis: "Žádosti o dotace, vyúčtování a kontroly poskytnutých podpor." }),
       vs("vs300", "300", "Správní a přestupková agenda", null),
       vs("vs300_1", "300.1", "Přestupková agenda", "vs300", "r-s5", { cjMode: "spis", popis: "Přestupková řízení. Číslo jednací se tvoří ze spisové značky a pořadí dokumentu ve spisu." }),
       vs("vs300_2", "300.2", "Žádosti o informace (zákon č. 106/1999 Sb.)", "vs300", "r-s5", { popis: "Žádosti o poskytnutí informací a související odvolání." }),
@@ -153,8 +153,8 @@
     let jidSeq = 994000;
     const K = (nazev, format, velikost, o) => Object.assign({
       id: "k-" + (docSeq++) + "-" + Math.floor(R() * 9999), nazev, format, verze: 1, velikost, typ: "hlavni", schvaleno: false, zajistovaciPrvky: [], text: ""
-    }, o || {}, { hash: U.sha256(nazev + ":" + velikost) });
-    const podpis = (kdo, vysledek, kdy) => ({ typ: "Uznávaná elektronická pečeť", poskytovatel: "PostSignum QCA 4", podepisujici: kdo, platnostOd: "2024-02-01", platnostDo: "2026-02-01", vysledek: vysledek || "platný", overeno: kdy });
+    }, o || {}, { hash: U.sha256(nazev + ":" + velikost), hashAlgo: "SHA-256", datumZmeny: null });
+    const podpis = (kdo, vysledek, kdy) => ({ typ: "Uznávaná elektronická pečeť", poskytovatel: "PostSignum QCA 4", uroven: "kvalifikovaná", certifikatId: "FIKT-" + U.sha256(kdo + "|" + kdy).slice(0, 12).toUpperCase(), podepisujici: kdo, platnostOd: "2024-02-01", platnostDo: "2026-02-01", vysledek: vysledek || "platný", overeno: kdy, rozhodnyOkamzik: kdy, overeniZpusob: "Seznam zneplatněných certifikátů (CRL) poskytovatele", zneplatneni: null });
     const mkDoc = (o) => {
       const d = Object.assign({
         id: "d" + (S.docs.length + 1), jid: "ESSL-" + String(o.rok || 2025) + "-" + (jidSeq += 7 + Math.floor(R() * 40)), cj: null, poradi: null, vec: "", smer: "prichozi",
@@ -246,7 +246,7 @@
     closeSpis(s_k1, "2019-11-15");
     const s_k2 = mkSpis({ znacka: "SP-2018/01104", nazev: "Personální agenda – výběrové řízení odbor IT", vsId: "vs300_3", zpracovatelId: "u2", datumZalozeni: "2018-03-12", datumVyrizeni: "2018-08-30", pristup: { rezim: "omezeny", povoleno: ["u2"] } });
     closeSpis(s_k2, "2018-12-10");
-    const s_k3 = mkSpis({ znacka: "SP-2014/00290", nazev: "Smlouva o dílo – dodávka spisového systému", vsId: "vs100_2", rezimId: "r-v10", zpracovatelId: "u2", datumZalozeni: "2014-01-20", datumVyrizeni: "2014-09-30" });
+    const s_k3 = mkSpis({ znacka: "SP-2014/00290", nazev: "Smlouva o dílo – dodávka spisového systému", vsId: "vs100_2", rezimId: "r-s10", zpracovatelId: "u2", datumZalozeni: "2014-01-20", datumVyrizeni: "2014-09-30" });
     closeSpis(s_k3, "2014-12-01");
     const s_k4 = mkSpis({ znacka: "SP-2019/00054", nazev: "Správní řízení – stavební úřad č. 4", vsId: "vs300_2", zpracovatelId: "u1", datumZalozeni: "2019-01-14", datumVyrizeni: "2019-06-20", pozastaveni: { od: "2025-05-08", duvod: "Probíhá soudní spor, spis je potřeba pro doložení postupu úřadu.", uzivatelId: "u5" } });
     closeSpis(s_k4, "2019-07-02");
@@ -257,17 +257,25 @@
     dd(2202, "Pracovní smlouva – vítěz výběrového řízení", "SUB-2022-00219", "2018-09-01", "odchozi", { rok: 2018, spisId: s_k2.id, vsId: "vs300_3", druhId: "dr-ps", stav: "uzavrena", datumVyrizeni: "2018-09-01", komponenty: [pdf("pracovni_smlouva.pdf", 140)] });
     dd(330, "Smlouva o dílo – dodávka spisového systému", "SUB-2023-00608", "2014-02-10", "prichozi", { rok: 2014, spisId: s_k3.id, vsId: "vs100_2", druhId: "dr-sm", stav: "uzavrena", datumVyrizeni: "2014-09-30", komponenty: [pdf("smlouva_o_dilo_spisovy_system.pdf", 520)] });
     dd(471, "Návrh opatření ve správním řízení č. 4", "SUB-2019-00205", "2019-02-02", "prichozi", { rok: 2019, spisId: s_k4.id, vsId: "vs300_2", stav: "uzavrena", datumVyrizeni: "2019-06-20", komponenty: [pdf("navrh_opatreni.pdf", 410)] });
-    // samostatné starší dokumenty (zatříděné přímo ve věcné skupině podle předchozí právní úpravy)
-    dd(8831, "Fakturace a provozní výdaje Q4 2019", "SUB-2023-00608", "2020-01-10", "prichozi", { rok: 2019, vsId: "vs400_4", stav: "uzavrena", datumVyrizeni: "2020-01-25", datumDoruceni: "2020-01-10", komponenty: [pdf("fakturace_Q4_2019.pdf", 760)], posledniZmena: "2020-02-03" });
-    dd(9102, "Běžná korespondence podatelny – leden 2019", "SUB-2019-00205", "2019-01-31", "prichozi", { rok: 2019, vsId: "vs100_3", stav: "uzavrena", datumVyrizeni: "2019-02-05", komponenty: [pdf("korespondence_01_2019.pdf", 330)] });
-    S.docs.filter((d) => d.cj === "ČJ-2019/08831" || d.cj === "ČJ-2019/09102").forEach((d) => { d.datumUzavreni = "2019-12-31"; d.rezimId = d.vsId === "vs400_4" ? "r-s5" : "r-s5"; d.rokVyrazeni = 2025; });
-    // „zničená“ entita – zůstává jen hlavička metadat
-    const d_zn = dd(812, "Běžná korespondence – dotazy občanů", "SUB-2022-00219", "2020-03-02", "prichozi", { rok: 2020, vsId: "vs100_3", stav: "znicena", komponenty: [], datumDoruceni: "2020-03-02", vyrazeni: { datum: "2025-02-14", duvod: "Skartační řízení SKART-2025/001 (identifikátor archivu NA-FIKT-2025/0001), operace „zničit“", operace: "zničit", idDA: null, skartacniRizeniId: "NA-FIKT-2025/0001", navrhId: "SKART-2025/001" } });
+    // starší agendy zatříděné přímo ve věcné skupině: dokument se samostatně neuzavírá, proto jsou každý ve vlastním spisu
+    const s_fa = mkSpis({ znacka: "SP-2019/00655", nazev: "Fakturace a provozní výdaje Q4 2019", vsId: "vs400_4", rezimId: "r-s5", zpracovatelId: "u2", datumZalozeni: "2019-12-10", datumVyrizeni: "2019-12-20" });
+    closeSpis(s_fa, "2019-12-31");
+    const s_ko = mkSpis({ znacka: "SP-2019/00061", nazev: "Běžná korespondence podatelny – leden 2019", vsId: "vs100_3", rezimId: "r-s5", zpracovatelId: "u1", datumZalozeni: "2019-01-31", datumVyrizeni: "2019-02-05" });
+    closeSpis(s_ko, "2019-12-31");
+    dd(8831, "Fakturace a provozní výdaje Q4 2019", "SUB-2023-00608", "2019-12-10", "prichozi", { rok: 2019, spisId: s_fa.id, vsId: "vs400_4", stav: "uzavrena", datumVyrizeni: "2019-12-20", datumDoruceni: "2019-12-10", komponenty: [pdf("fakturace_Q4_2019.pdf", 760)], posledniZmena: "2019-12-31" });
+    dd(9102, "Běžná korespondence podatelny – leden 2019", "SUB-2019-00205", "2019-01-31", "prichozi", { rok: 2019, spisId: s_ko.id, vsId: "vs100_3", stav: "uzavrena", datumVyrizeni: "2019-02-05", komponenty: [pdf("korespondence_01_2019.pdf", 330)] });
+    // „zničená“ entita (spis i jeho dokument) – zůstává jen hlavička metadat
+    const VYR_ZN = { datum: "2025-02-14", duvod: "Skartační řízení SKART-2025/001 (identifikátor archivu NA-FIKT-2025/0001), operace „zničit“", operace: "zničit", idDA: null, skartacniRizeniId: "NA-FIKT-2025/0001", navrhId: "SKART-2025/001" };
+    const s_zn = mkSpis({ znacka: "SP-2020/00188", nazev: "Běžná korespondence – dotazy občanů (2020)", vsId: "vs100_3", rezimId: "r-s3", zpracovatelId: "u2", datumZalozeni: "2020-03-02", datumVyrizeni: "2020-03-20" });
+    closeSpis(s_zn, "2020-12-18");
+    s_zn.stav = "znicena"; s_zn.vyrazeni = Object.assign({}, VYR_ZN);
+    s_zn.spisovna = { predano: { datum: "2020-12-28", uzivatelId: "u2" }, prevzato: { datum: "2021-01-04", uzivatelId: "u9" }, umisteni: "Spisovna, regál A2, box 3" };
+    dd(812, "Běžná korespondence – dotazy občanů", "SUB-2022-00219", "2020-03-02", "prichozi", { rok: 2020, spisId: s_zn.id, vsId: "vs100_3", stav: "znicena", komponenty: [], datumDoruceni: "2020-03-02", vyrazeni: Object.assign({}, VYR_ZN) });
 
     /* --- dokumenty z obrazovek --- */
     dd(1482, "Žádost o dotaci na rekonstrukci ZŠ", "SUB-2019-00205", "2025-05-14", "prichozi", { jid: "ESSL-2025-994120", vsId: "vs200_2", spisId: s_dot.id, zpracovatelId: "u2", lhutaVyrizeni: "2025-05-16", pocetPriloh: 3, instrukce: "Předat odboru financí k posouzení způsobilosti výdajů.", komponenty: isds("DZ_zadost_dotace_ZS", 640, "Městská část Praha 8", "2025-05-14T07:55:31").concat([K("rozpocet_akce.xlsx", "XLSX", 91 * 1024, { typ: "vedlejsi" })]) });
     dd(1479, "Vyjádření k územnímu plánu", "SUB-2018-00012", "2025-05-12", "prichozi", { vsId: "vs200_2", stav: "vyrizena", datumVyrizeni: "2025-05-14", zpracovatelId: "u1", komponenty: isds("DZ_vyjadreni_UP", 280, "Magistrát hlavního města Prahy", "2025-05-12T09:20:00") });
-    dd(1451, "Oznámení o zahájení správního řízení", "SUB-2021-00311", "2025-05-09", "prichozi", { vsId: "vs300_2", stav: "uzavrena", datumVyrizeni: "2025-05-12", zpusobDoruceni: "Listinná zásilka", podoba: "analogova", pocetListu: 4, fyzickeUmisteni: "Spisovna, regál B3, box 14", komponenty: [], zpracovatelId: "u1" });
+    dd(1451, "Oznámení o zahájení správního řízení", "SUB-2021-00311", "2025-05-09", "prichozi", { vsId: "vs300_2", stav: "vyrizena", datumVyrizeni: "2025-05-12", zpusobDoruceni: "Listinná zásilka", podoba: "analogova", pocetListu: 4, fyzickeUmisteni: "Spisovna, regál B3, box 14", komponenty: [], zpracovatelId: "u1" });
     dd(1440, "Faktura č. 2025089 – IT služby", "SUB-2023-00608", "2025-05-07", "prichozi", { vsId: "vs400_1", druhId: "dr-fa", zpusobDoruceni: "E-mail", zpracovatelId: "u2", lhutaVyrizeni: "2025-05-20", komponenty: [K("faktura_2025089.isdocx", "ISDOCX", 78 * 1024)] });
     dd(1509, "Vyjádření k návrhu rozpočtového opatření č. 4", "SUB-2019-00102", "2025-05-13", "prichozi", { vsId: "vs400_2", stav: "vyrizena", datumVyrizeni: "2025-05-15", zpracovatelId: "u2", komponenty: [pdf("RO4_vyjadreni.pdf", 210)] });
     dd(1390, "Oznámení o konání veřejného shromáždění", "SUB-2022-00219", "2025-05-02", "prichozi", { vsId: "vs300_2", stav: "vyrizena", datumVyrizeni: "2025-05-06", zpusobDoruceni: "E-mail", zpracovatelId: "u1", komponenty: [pdf("oznameni_shromazdeni.pdf", 120)] });
@@ -279,7 +287,7 @@
     vl(1480, "Záznam z jednání komise", "2025-05-14", { zpracovatelId: "u8", prijalId: null });
     vl(1469, "Interní sdělení – změna úředních hodin", "2025-05-12", { zpracovatelId: "u1", prijalId: null, stav: "vyrizena", datumVyrizeni: "2025-05-13" });
     vl(1455, "Pracovní postup – evidence odpadů", "2025-05-08", { zpracovatelId: "u2", prijalId: null, vsId: "vs100_1" });
-    vl(1431, "Zápis z porady vedení", "2025-04-29", { zpracovatelId: "u8", prijalId: null, stav: "uzavrena", datumVyrizeni: "2025-04-30" });
+    vl(1431, "Zápis z porady vedení", "2025-04-29", { zpracovatelId: "u8", prijalId: null, stav: "vyrizena", datumVyrizeni: "2025-04-30" });
     dd(1528, "Pozvánka na jednání komise pro dotace", "SUB-2019-00102", "2025-05-15", "prichozi", { vsId: "vs100_3", zpracovatelId: "u2", komponenty: [K("pozvanka.docx", "DOCX", 54 * 1024)], zpusobDoruceni: "E-mail" });
 
     /* --- dokumenty dalších curated spisů --- */
@@ -359,16 +367,6 @@
     S.spisy.forEach((s, i) => {
       if (s.stav === "uzavrena" && !s.umisteni && S.docs.some((d) => d.spisId === s.id && d.podoba === "analogova")) s.umisteni = "Spisovna, regál C" + (1 + (i % 4)) + ", box " + (20 + i);
     });
-    // samostatné uzavřené dokumenty: datum uzavření a roční ukazatel vyřazení
-    S.docs.forEach((d) => {
-      if (!d.spisId && d.stav === "uzavrena" && !d.datumUzavreni) {
-        d.datumUzavreni = d.datumVyrizeni;
-        const v = S.vs.find((x) => x.id === d.vsId);
-        const r = S.rezimy.find((x) => x.id === (d.rezimId || (v && v.rezimId)));
-        if (r && !r.externi && d.datumUzavreni) d.rokVyrazeni = U.year(d.datumUzavreni) + r.lhuta + 1;
-      }
-    });
-
     // text komponent (strojově čitelná vrstva) pro fulltext
     S.docs.forEach((d) => d.komponenty.forEach((k) => { if (!k.text) k.text = d.vec + ". " + (d.instrukce || ""); }));
     // spisy zdědí režim ze šablony; dokumenty ve spisech po zavření dostanou stav
@@ -394,7 +392,7 @@
     const L = (ts, userId, typ, entita, popis, vysledek) => S.log.push({ ts, userId, typ, entita, popis, vysledek: vysledek || "Úspěch" });
     L("2025-05-13T11:19:44", "u4", "Znepřístupnění", "ČJ-2025/00388", "Dokument označen jako znepřístupněný dle zákona o ochraně osobních údajů (důvod: chybně přijatá písemnost).");
     L("2025-05-14T14:22:10", "u3", "Skartace", "SP-2014/00290", "Pokus o zahájení skartačního řízení bez oprávnění role Posuzovatel skartační operace.", "Blokováno");
-    L("2025-05-14T14:35:02", "u5", "Skartace", "SP-2014/00290", "Zařazení spisu do kandidátů skartačního řízení SKART-2025/004 (skartační znak V, lhůta 10 let).");
+    L("2025-05-14T14:35:02", "u5", "Skartace", "SP-2014/00290", "Zařazení spisu do kandidátů skartačního řízení SKART-2025/004 (skartační znak S, lhůta 10 let).");
     L("2025-05-14T16:08:51", "u1", "Změna stavu", "SP-2025/00311", "Stav spisu změněn z „Otevřená“ na „Vyřízená“.");
     L("2025-05-14T16:30:12", "u1", "Změna stavu", "SP-2025/00311", "Vyřízení spisu zrušeno, stav změněn na „Otevřená“.");
     L("2025-05-14T17:02:40", "u2", "Příjem", "ČJ-2025/01482", "Zaevidování datové zprávy (ID DZ: 9841205) z ISDS, přiděleno číslo jednací.");
@@ -403,6 +401,27 @@
     L("2025-05-15T09:42:18", "u3", "Příjem", "ČJ-2025/01520", "Zaevidování datové zprávy (ID DZ: 9841330) z ISDS, přiděleno číslo jednací.");
     L("2025-05-15T09:42:20", "u3", "Ověření podpisu", "ČJ-2025/01520", "Kvalifikovaný elektronický podpis ověřen (PostSignum QCA 4), časové razítko platné.");
     L("2025-05-15T09:51:07", "u4", "Konfigurace", "Spisový plán", "Změna popisu věcné skupiny 300.2 (bez vzniku nové věcné skupiny).");
+    /* ---------- spisovna: stavy spisu „Předán do spisovny“ a „Ve spisovně“ (fiktivní data) ---------- */
+    {
+      const addD = (iso, n) => { const t = new Date(iso + "T00:00:00Z"); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+      let reg = 0;
+      S.spisy.forEach((x) => {
+        if (x.stav !== "uzavrena") return;
+        const vSpisovne = /^Spisovna/.test(x.umisteni || "");
+        if (!(vSpisovne || (x.rokVyrazeni && x.rokVyrazeni <= 2025) || x.datumUzavreni < "2024-01-01")) return;
+        x.stav = "vespisovne";
+        x.spisovna = {
+          predano: { datum: addD(x.datumUzavreni, 7), uzivatelId: x.zpracovatelId },
+          prevzato: { datum: addD(x.datumUzavreni, 14), uzivatelId: "u9" },
+          umisteni: vSpisovne ? x.umisteni : "Spisovna, regál " + "ABC"[reg % 3] + (1 + Math.floor(reg / 3)) + ", box " + (11 + reg * 3)
+        };
+        reg++;
+      });
+      const s192 = S.spisy.find((z) => z.znacka === "SP-2025/00192");
+      s192.stav = "predana";
+      s192.spisovna = { predano: { datum: "2025-05-14", uzivatelId: s192.zpracovatelId }, prevzato: null, umisteni: "" };
+      L("2025-05-14T15:10:33", s192.zpracovatelId, "Předání do spisovny", s192.znacka, "Spis předán do spisovny (čeká na převzetí). Stav změněn z „Uzavřený“ na „Předán do spisovny“.");
+    }
     // starší historie protokolu (generovaná deterministicky z dat demonstrace)
     {
       const pick = (a) => a[Math.floor(R() * a.length)];
@@ -501,11 +520,11 @@
     {
       const LSR = "Datový balíček pro provedení skartačního řízení";
       const sr = (rid, no, key, ident, ts, kompon, vel) => ({ id: "ESSL-SR-2025-" + no, key, ident, label: LSR, ts, fileSec: false, komponent: kompon, velikost: vel, hash: U.sha256("SR|" + rid + "|" + key + "|" + ident) });
-      const kzn = "d:" + d_zn.id;
+      const kzn = "s:" + s_zn.id;
       const r1 = {
         id: "SKART-2025/001", popis: "Zničení běžné korespondence z roku 2020", stav: 8, chyba: null, archivId: "NA-FIKT-2025/0001", prejimkaId: null,
         polozky: [{ key: kzn, operace: "zničit", idDA: null, mimo: null, rozhodnuti: { datum: "2025-02-10", uzivatelId: "u5", odovodneni: "Protokol o výběru archiválií č. FIKT-2025/01" } }],
-        balicky: [sr("SKART-2025/001", "0001", kzn, d_zn.cj, "2025-02-06T10:12:00", 0, 15230)], predavaci: [],
+        balicky: [sr("SKART-2025/001", "0001", kzn, s_zn.znacka, "2025-02-06T10:12:00", 0, 15230)], predavaci: [],
         seznamy: [{ ts: "2025-02-10T09:30:00", uzivatelId: "u5", typ: "rozhodnuti", identifikatorArchivu: "ARCH-FIKT-01", identifikatorSkartacnihoRizeni: "NA-FIKT-2025/0001", identifikatorPrejimky: "", entit: 1, ignorovano: 0, odovodneni: "Protokol o výběru archiválií č. FIKT-2025/01" }],
         odeslano: { ts: "2025-02-17T11:00:00", uzivatelId: "u5" },
         historie: [
@@ -519,7 +538,7 @@
           { ts: "2025-02-17T11:00:00", stav: 8, uzivatelId: "u5", popis: "Výsledek skartačního řízení odeslán, řízení uzavřeno." }
         ]
       };
-      d_zn.vyber = { navrhId: "SKART-2025/001", zarazeno: "2025-02-03", operace: "zničit", datumVyberu: "2025-02-10", posuzovatelId: "u5", skartacniRizeniId: "NA-FIKT-2025/0001" };
+      s_zn.vyber = { navrhId: "SKART-2025/001", zarazeno: "2025-02-03", operace: "zničit", datumVyberu: "2025-02-10", posuzovatelId: "u5", skartacniRizeniId: "NA-FIKT-2025/0001" };
       const s_a = mkSpis({ znacka: "SP-2018/00877", nazev: "Dotační program 2018 – provoz mateřské školy", vsId: "vs400_4", rezimId: "r-s5", zpracovatelId: "u2", datumZalozeni: "2018-02-05", datumVyrizeni: "2018-06-30" });
       closeSpis(s_a, "2018-12-14");
       const s_b = mkSpis({ znacka: "SP-2017/00410", nazev: "Nájemní smlouva – městské prostory (2017)", vsId: "vs300_2", rezimId: "r-s5", zpracovatelId: "u1", datumZalozeni: "2017-03-02", datumVyrizeni: "2017-09-15" });
@@ -541,6 +560,13 @@
       };
       s_a.vyber = { navrhId: "SKART-2025/003", zarazeno: "2025-04-24" };
       s_b.vyber = { navrhId: "SKART-2025/003", zarazeno: "2025-04-24" };
+      /* spisy zařazené do skartačního řízení jsou ve spisovně (kandidáti jsou jen spisy ve stavu „Ve spisovně“) */
+      [s_a, s_b].forEach((x, i) => {
+        if (x.stav !== "uzavrena") return;
+        const addD = (iso, k) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10); };
+        x.stav = "vespisovne";
+        x.spisovna = { predano: { datum: addD(x.datumUzavreni, 7), uzivatelId: x.zpracovatelId }, prevzato: { datum: addD(x.datumUzavreni, 14), uzivatelId: "u9" }, umisteni: "Spisovna, regál E" + (i + 1) + ", box " + (60 + i) };
+      });
       S.rizeni.unshift(r3); S.rizeni.unshift(r1);
     }
 
@@ -550,7 +576,7 @@
     S.ciselniky = [
       cis("c-druhy", "Druhy dokumentů", "Druhy dokumentů s vlastním skartačním režimem a doplňkovými metadaty.", "Úřad", [["FA", "Faktury"], ["SM", "Smlouvy"], ["PS", "Pracovní smlouvy"], ["RZ", "Rozhodnutí"], ["ZA", "Žádosti"], ["OZ", "Oznámení"]]),
       cis("c-doruceni", "Způsoby doručení", "Způsob, kterým byl dokument doručen původci.", "NSESSS", [["ISDS", "Datová schránka (ISDS)"], ["EML", "E-mail"], ["LIST", "Listinná zásilka"], ["OSOB", "Osobní podání"]]),
-      cis("c-znaky", "Skartační znaky", "Skartační znak určuje osud dokumentu po uplynutí skartační lhůty.", "NSESSS", [["A", "Archivovat"], ["S", "Skartovat"], ["V", "Výběr (původní režim)"]]),
+      cis("c-znaky", "Skartační znaky", "Skartační znak určuje osud dokumentu po uplynutí skartační lhůty.", "NSESSS", [["A", "Archivovat"], ["S", "Skartovat"]]),
       cis("c-udalosti", "Spouštěcí události skartační lhůty", "Událost, od které se počítá skartační lhůta.", "NSESSS", ["Rok uzavření spisu", "Rok vyřízení spisu", "Externí událost: po skončení platnosti smlouvy", "Externí událost: po skončení účelu zpracování"]),
       cis("c-subjekty", "Typy subjektů", "Typy subjektů ve jmenném rejstříku.", "NSESSS", [["FO", "Fyzická osoba"], ["PFO", "Podnikající fyzická osoba"], ["PO", "Právnická osoba"], ["OVM", "Orgán veřejné moci"]]),
       cis("c-stavy-dok", "Stavy dokumentu", "Životní cyklus dokumentu.", "NSESSS", ["Otevřený", "Vyřízený", "Uzavřený", "Zničený", "Předaný archivu"]),
@@ -558,13 +584,13 @@
       cis("c-formaty", "Formáty komponent", "Výstupní a přijímané formáty komponent dokumentů.", "NSESSS", ["PDF/A-1a", "PDF/A-2b", "PDF", "XML", "ISDOC", "ISDOCX", "ZFO", "DOCX", "XLSX", "ZIP", "EML"]),
       cis("c-priority", "Priority vyřízení", "Předvolené lhůty k vyřízení při příjmu.", "Úřad", [["30", "Běžná (30 dnů)"], ["5", "Urgentní (5 dnů)"], ["60", "Rozšířená (60 dnů)"]]),
       cis("c-vazby", "Druhy vazeb mezi spisy", "Typy křížových odkazů mezi spisy.", "Úřad", ["Související řízení", "Předchozí spis", "Následný spis", "Nadřazený spis"]),
-      cis("c-udalosti-log", "Typy událostí transakčního protokolu", "Klasifikace záznamů auditní stopy.", "NSESSS", ["Příjem", "Ověření podpisu", "Změna stavu", "Změna metadat", "Vložení do spisu", "Znepřístupnění", "Skartace", "Konfigurace", "Rejstřík", "Přístup", "Přihlášení"]),
+      cis("c-udalosti-log", "Typy událostí transakčního protokolu", "Klasifikace záznamů auditní stopy.", "NSESSS", ["Příjem", "Ověření podpisu", "Změna stavu", "Změna metadat", "Vložení do spisu", "Znepřístupnění", "Skartace", "Konfigurace", "Rejstřík", "Přístup", "Přihlášení", "Předání do spisovny", "Převzetí ve spisovně", "Vrácení ze spisovny"]),
       cis("c-znepr", "Důvody znepřístupnění", "Předvolené důvody znepřístupnění entity.", "Úřad", ["Ochrana osobních údajů", "Chybně přijatá písemnost", "Ochrana utajovaných informací", "Obchodní tajemství", "Rozhodnutí soudu"]),
       cis("c-pozast", "Důvody pozastavení skartační operace", "Důvody, pro které lze pozastavit skartační operaci.", "Úřad", ["Probíhající správní řízení", "Soudní spor", "Kontrola dozorového orgánu", "Žádost archivu", "Mimořádná událost"]),
       cis("c-operace", "Operace skartačního řízení", "Rozhodnutí archivu o osudu entity ve skartačním řízení (seznam podle přílohy č. 4 VMV č. 85/2024).", "NSESSS", ["vybrat za archiválii", "zničit", "předložit k výběru", "vyřadit z výběru"]),
       cis("c-podoba", "Podoby dokumentu", "Digitální, analogová nebo hybridní podoba.", "NSESSS", ["Digitální", "Analogová", "Hybridní"]),
       cis("c-smer", "Směry dokumentu", "Směr pohybu dokumentu.", "NSESSS", ["Příchozí", "Odchozí", "Interní"]),
-      cis("c-role", "Role eSSL", "Role uživatelů systému.", "Úřad", ["Zpracovatel", "Podatelna", "Správce spisové služby", "Posuzovatel skartační operace"], { editovatelny: false }),
+      cis("c-role", "Role eSSL", "Role uživatelů systému.", "Úřad", ["Zpracovatel", "Podatelna", "Správce spisové služby", "Posuzovatel skartační operace", "Pracovník spisovny"], { editovatelny: false }),
       cis("c-prvky", "Zajišťovací prvky", "Typy elektronických podpisů, pečetí a razítek.", "NSESSS", ["Kvalifikovaný elektronický podpis", "Kvalifikovaná elektronická pečeť", "Kvalifikované časové razítko", "Zaručený elektronický podpis"])
     ];
     S.integrace = {
@@ -576,6 +602,66 @@
     S.koncept = null;
     S.clock = { start: NOW };
     S.pristupLog = [];
+    /* ---------- metadata dle přílohy č. 8 VMV 85/2024 (doplnění ke všem entitám; fiktivní data) ---------- */
+    {
+      const hv = (s) => parseInt(U.sha256(String(s)).slice(0, 8), 16);
+      const hms = (n) => U.pad(7 + (n % 9)) + ":" + U.pad(n % 60) + ":" + U.pad((n >>> 3) % 60);
+      const minus = (iso, min) => { const t = U.parse(iso); t.setMinutes(t.getMinutes() - min); return U.isoDateTime(t); };
+      S.docs.forEach((d) => {
+        const dat = d.datumDoruceni || d.datumVytvoreni || d.posledniZmena;
+        const n = hv(d.id + "|" + d.cj);
+        d.casDoruceni = null; d.dodaniDS = null; d.odeslaniOdesilatelem = null; d.cjOdesilatele = null;
+        if (d.smer === "prichozi") {
+          if (d.podoba === "digitalni" && d.datumDoruceni) {
+            const zp = [].concat.apply([], d.komponenty.map((k) => k.zajistovaciPrvky || [])).find((x) => x.overeno && String(x.overeno).slice(0, 10) === d.datumDoruceni);
+            d.casDoruceni = zp ? String(zp.overeno).slice(11, 19) : hms(n);
+            const t = d.datumDoruceni + "T" + d.casDoruceni;
+            if (d.zpusobDoruceni === "ISDS") { d.dodaniDS = t; d.odeslaniOdesilatelem = t; }
+            else if (d.zpusobDoruceni === "E-mail") d.odeslaniOdesilatelem = minus(t, 1 + (n % 4));
+          }
+          if (n % 4 !== 0) d.cjOdesilatele = ["OZN/", "ČJ ", "SZ-"][n % 3] + U.year(dat) + "/" + (100 + (n % 8900));
+        }
+        d.komponenty.forEach((k) => { k.hashAlgo = k.hashAlgo || "SHA-256"; k.datumZmeny = k.datumZmeny || dat; });
+        if (d.stav === "znicena" && d.podoba === "digitalni" && !d.komponenty.length && d.vyrazeni) {
+          const nz = "dokument_" + d.poradi + ".pdf", vel = (40 + (n % 400)) * 1024;
+          d.komponenty.push({ id: "k-z" + d.id, nazev: nz, format: "PDF/A-2b", verze: 1, velikost: vel, typ: "hlavni", schvaleno: true, zajistovaciPrvky: [], text: "", hash: U.sha256(nz + ":" + vel), hashAlgo: "SHA-256", datumZmeny: dat, datumZniceni: d.vyrazeni.datum });
+        }
+        if (!d.kriz) d.kriz = [];
+        if (d.vyrazeni && d.vyrazeni.prejimkaId === undefined) d.vyrazeni.prejimkaId = d.vyrazeni.idDA ? "PREJ-FIKT-" + U.year(d.vyrazeni.datum) + "/001" : null;
+      });
+      /* Výpravna: údaje zásilky dle rozhraní eSSL (příloha č. 1 VMV 85/2024) */
+      {
+        const skup = (z) => (/Datová/.test(z) ? "ISDS" : /E-mail/.test(z) ? "Email" : /Osobní/.test(z) ? "Osobne" : "Pošta");
+        let vseq = 0;
+        S.docs.filter((d) => d.vypraveni).forEach((d) => {
+          const v = d.vypraveni, n = hv(d.id + "|vyp"), sk = skup(v.zpusob), year = U.year(v.pripraveno || "2025-05-15");
+          const o = S.osoby.find((x) => x.id === d.adresatId);
+          const radky = o ? [o.nazev || ((o.jmeno || "") + " " + (o.prijmeni || "")).trim()].concat((o.adresa || "").split(/,\s*/)).filter(Boolean).slice(0, 8) : [];
+          const posta = sk === "Pošta", obyc = /Obyčejná/.test(v.zpusob);
+          vseq++;
+          Object.assign(v, {
+            jid: "ESSL-VYP-" + year + "-" + (jidSeq += 3 + (n % 17)), idZasilky: "ZAS-" + year + "-" + U.pad(vseq, 6), vypravna: "Výpravna úřadu",
+            pripravenoCas: hms(n), predanoVypravne: (v.pripraveno || "2025-05-15") + "T" + hms(n),
+            odeslanoCas: v.odeslano ? hms(n + 11) : null, dorucenoCas: v.doruceno ? hms(n + 29) : null, vracenoCas: v.vraceno ? hms(n + 41) : null,
+            zpusobManipulace: sk === "ISDS" ? "DatovaSchranka" : sk === "Email" ? "ElektronickaPosta" : sk === "Osobne" ? "Osobne" : "Posta",
+            druhZasilky: posta ? (obyc ? "ObycejnePsani" : "DoporucenaZasilka") : null,
+            postovniSluzby: posta ? (/rukou/.test(v.zpusob) ? ["DoVlastnichRukou"] : /dodejk/.test(v.zpusob) ? ["Dodejka"] : []) : [],
+            podaciCislo: posta && !obyc && v.stav !== "pripraveno" ? "RR" + String(100000000 + (n % 899999999)).slice(0, 9) + "CZ" : null,
+            textAdresy: radky, poznamka: "", dmId: sk === "ISDS" && v.odeslano ? "FIKT" + (100000000 + (n % 899999999)) : null,
+            povolenaFikce: sk === "ISDS" || (posta && !obyc), dorucenoFikci: false,
+            poplatek: posta ? (obyc ? 31 : /dodejk/.test(v.zpusob) ? 92 : /rukou/.test(v.zpusob) ? 95 : 70) : null, vaha: posta ? 20 + (n % 180) : null,
+            konverze: "ne", typTisku: null, duvodVraceniKod: v.stav === "vraceno" ? "vraceno-nevyzadano" : null, komponentyIds: null
+          });
+        });
+        S.counters.vyp = vseq;
+      }
+      /* ukázkový volný křížový odkaz dokumentu */
+      { const a = S.docs.find((x) => /\/01520$/.test(x.cj || "")), z = S.docs.find((x) => /\/01482$/.test(x.cj || "")); if (a && z) a.kriz.push({ typ: "volny", cil: "d:" + z.id, popis: "Související podání ve věci územního plánu a dotací" }); }
+      S.spisy.forEach((s) => {
+        s.jid = "ESSL-S-" + U.year(s.datumZalozeni) + "-" + (jidSeq += 5 + Math.floor(hv(s.id) % 31));
+        if (s.vyrazeni && s.vyrazeni.prejimkaId === undefined) s.vyrazeni.prejimkaId = s.vyrazeni.idDA ? "PREJ-FIKT-" + U.year(s.vyrazeni.datum) + "/001" : null;
+      });
+    }
     return S;
   }
 
