@@ -95,8 +95,8 @@
       const t = FIELDS[c.field].type;
       const upd = (k) => (e) => { c[k] = e.target.value; onChange(); };
       if (t === "vs") return UI.select([{ v: "", l: "Vyberte…" }].concat(st.state.vs.slice().sort((a, b) => U.collator.compare(a.znak, b.znak)).map((v) => ({ v: v.id, l: v.znak + " – " + v.nazev }))), c.v1, { "aria-label": "Hodnota", onchange: upd("v1") });
-      if (t === "stav") return UI.select([{ v: "", l: "Vyberte…" }, { v: "otevrena", l: "Otevřená" }, { v: "vyrizena", l: "Vyřízená" }, { v: "uzavrena", l: "Uzavřená" }, { v: "znicena", l: "Zničená" }], c.v1, { "aria-label": "Hodnota", onchange: upd("v1") });
-      if (t === "znak") return UI.select([{ v: "", l: "Vyberte…" }, { v: "A", l: "A – archivovat" }, { v: "S", l: "S – skartovat" }, { v: "V", l: "V – vybírat (historické)" }], c.v1, { "aria-label": "Hodnota", onchange: upd("v1") });
+      if (t === "stav") return UI.select([{ v: "", l: "Vyberte…" }, { v: "otevrena", l: "Otevřená" }, { v: "vyrizena", l: "Vyřízená" }, { v: "uzavrena", l: "Uzavřená" }, { v: "predana", l: "Předaná do spisovny" }, { v: "vespisovne", l: "Ve spisovně" }, { v: "znicena", l: "Zničená" }], c.v1, { "aria-label": "Hodnota", onchange: upd("v1") });
+      if (t === "znak") return UI.select([{ v: "", l: "Vyberte…" }, { v: "A", l: "A – archivovat" }, { v: "S", l: "S – skartovat" }], c.v1, { "aria-label": "Hodnota", onchange: upd("v1") });
       if (t === "user") return UI.select([{ v: "", l: "Vyberte…" }].concat(C.userOptions()), c.v1, { "aria-label": "Hodnota", onchange: upd("v1") });
       if (t === "date") return c.op === "od–do" ? h("div", { class: "row", style: { flexWrap: "nowrap" } }, UI.dateIn({ value: c.v1, "aria-label": "Datum od", onchange: upd("v1") }), "–", UI.dateIn({ value: c.v2, "aria-label": "Datum do", onchange: upd("v2") })) : UI.dateIn({ value: c.v1, "aria-label": "Datum", onchange: upd("v1") });
       return UI.input({ value: c.v1, placeholder: t === "num" ? "RRRR" : "Hodnota (* = zástupný znak)", "aria-label": "Hodnota", oninput: upd("v1") });

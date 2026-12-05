@@ -13,7 +13,7 @@
     const lhuta = UI.input({ type: "number", min: 1, max: 100, value: 5 });
     const ud = UI.select(D.UDALOSTI.map((u) => ({ v: u, l: u })), D.UDALOSTI[0]);
     const err = UI.errBox();
-    UI.modal({ title: "Nový skartační režim", size: "narrow", body: [UI.field("Skartační znak", znak, { req: true }), UI.field("Skartační lhůta (roky)", lhuta, { req: true, err }), UI.field("Spouštěcí událost", ud, { req: true }), h("div", { class: "note" }, ic("info"), h("div", null, "Znak V (vybírat) je dle NSESSS 2024 ponechán jen u historických záznamů a nově se nezakládá."))],
+    UI.modal({ title: "Nový skartační režim", size: "narrow", body: [UI.field("Skartační znak", znak, { req: true }), UI.field("Skartační lhůta (roky)", lhuta, { req: true, err }), UI.field("Spouštěcí událost", ud, { req: true })],
       buttons: [{ label: "Zrušit", value: null }, { label: "Vytvořit režim", kind: "primary", icon: "plus", onClick: () => { const r = D.vytvorRezim({ znak: znak.value, lhuta: lhuta.value, udalost: ud.value }); if (!r.ok) { UI.setErr(lhuta, err, r.error); return false; } UI.toast("Režim " + D.rezimLong(r.rezim) + " byl vytvořen.", "ok"); if (onDone) onDone(r.rezim); } }] });
   }
 
@@ -72,7 +72,7 @@
   function uzavritDialog(v) {
     const u = D.vsUsage(v.id);
     const cil = UI.select([{ v: "", l: "Vyberte cílovou věcnou skupinu…" }].concat(D.vsLeaves().filter((x) => x.id !== v.id && !!x.typove === !!v.typove).map((x) => ({ v: x.id, l: x.znak + " – " + x.nazev }))), "");
-    const nevyr = st.state.spisy.filter((s) => s.vsId === v.id && s.stav !== "uzavrena" && s.stav !== "znicena").length + st.state.docs.filter((d) => d.vsId === v.id && !d.spisId && (d.stav === "otevrena" || d.stav === "vyrizena")).length;
+    const nevyr = st.state.spisy.filter((s) => s.vsId === v.id && !D.spisUzavren(s) && s.stav !== "znicena").length + st.state.docs.filter((d) => d.vsId === v.id && !d.spisId && (d.stav === "otevrena" || d.stav === "vyrizena")).length;
     UI.modal({ title: "Uzavřít věcnou skupinu " + v.znak, body: [h("p", null, "Věcná skupina přestane být dostupná pro zakládání nových spisů a dokumentů. Již uzavřené spisy zůstanou s původním režimem."), nevyr ? UI.banner("warn", "Obsahuje " + nevyr + " nevyřízených položek", "Vyberte věcnou skupinu, do které se přetřídí.") : null, nevyr ? UI.field("Cílová věcná skupina", cil, { req: true }) : null],
       buttons: [{ label: "Zrušit", value: null }, { label: "Uzavřít", kind: "danger-solid", icon: "ban", onClick: () => { if (!UI.result(D.uzavriVs(v.id, cil.value), "Věcná skupina byla uzavřena.")) return false; C.reload(); } }] });
   }
@@ -176,7 +176,7 @@
     drawAll();
     const q = h("div", { class: "input-icon", style: { flex: 1 } }, ic("search"), h("input", { class: "input", type: "search", "aria-label": "Hledat podle spisového znaku nebo názvu", placeholder: "Hledat podle spisového znaku nebo názvu věcné skupiny…", oninput: (e) => { state.q = e.target.value; drawTree(); } }));
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Skartační znak" });
-    [["", "Všechny"], ["A", "A – Archiv"], ["S", "S – Skartace"], ["V", "V – Výběr"]].forEach(([v, l]) => { const b = h("button", { type: "button", "aria-pressed": v === "" ? "true" : "false", onclick: () => { state.znak = v; U.$$("button", seg).forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); drawTree(); } }, l); seg.appendChild(b); });
+    [["", "Všechny"], ["A", "A – Archiv"], ["S", "S – Skartace"]].forEach(([v, l]) => { const b = h("button", { type: "button", "aria-pressed": v === "" ? "true" : "false", onclick: () => { state.znak = v; U.$$("button", seg).forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); drawTree(); } }, l); seg.appendChild(b); });
     const closedChk = UI.check("Zobrazit uzavřené", { onchange: (e) => { state.closed = e.target.checked; drawTree(); } });
     const can = R.can("plan.edit");
     const exportBtn = UI.btn("Export JSON", { icon: "download", onClick: () => { U.download("spisovy_a_skartacni_plan.json", "application/json", D.exportPlan()); st.log("Přístup", "Spisový plán", "Export spisového a skartačního plánu do JSON."); st.commit(); UI.toast("Plán byl exportován.", "ok"); } });

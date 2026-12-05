@@ -31,6 +31,12 @@
     const listuField = UI.field("Počet listů", listu, { err: listuErr });
     const umisteni = UI.input({ value: F.umisteni });
     const umisteniField = UI.field("Fyzické umístění", umisteni);
+    const cas = UI.input({ type: "time", step: 1, value: "", "aria-label": "Čas doručení" });
+    const casField = UI.field("Čas doručení", cas, { help: "Prázdné pole = aktuální čas." });
+    const odesl = UI.input({ type: "datetime-local", step: 1, value: "", max: st.today() + "T23:59:59", "aria-label": "Datum a čas odeslání odesílatelem" });
+    const odeslField = UI.field("Datum a čas odeslání odesílatelem", odesl, { help: "Nepovinné. U datové schránky se doplní z obálky zprávy." });
+    const cjOdes = UI.input({ maxlength: 100, placeholder: "Např. číslo jednací odesílatele", "aria-label": "Identifikace dokumentu odesílatele" });
+    const cjOdesField = UI.field("Identifikace dokumentu odesílatele", cjOdes, { help: "Nepovinné. Číslo jednací nebo jiná identifikace z evidence odesílatele." });
 
     /* --- 2 Odesílatel --- */
     const odesErr = UI.errBox();
@@ -76,13 +82,13 @@
 
     function refreshMode() {
       const analog = F.zpusob === "Listinná zásilka";
-      listuField.hidden = !analog; umisteniField.hidden = !analog; druhField.hidden = !analog;
+      listuField.hidden = !analog; umisteniField.hidden = !analog; druhField.hidden = !analog; casField.hidden = analog;
       filesErr.textContent = "";
     }
 
     /* --- odeslání --- */
     function collect() {
-      return { zpusob: F.zpusob = (U.$("input[name=zpusob]:checked", radios) || {}).value || F.zpusob, datum: datum.value, druhZas: druhSel.value, listu: listu.value, priloh: priloh.value, vec: vec.value, vsId: vsSel.value, zprac: zprac.value, priorita: prio.value, spisId: spisPick ? spisPick.id : "", novySpis: novySpisChk.querySelector("input").checked, novySpisNazev: novySpisNazev.value, umisteni: umisteni.value, odes: F.odes ? F.odes.id : null };
+      return { zpusob: F.zpusob = (U.$("input[name=zpusob]:checked", radios) || {}).value || F.zpusob, datum: datum.value, druhZas: druhSel.value, listu: listu.value, priloh: priloh.value, vec: vec.value, vsId: vsSel.value, zprac: zprac.value, priorita: prio.value, spisId: spisPick ? spisPick.id : "", novySpis: novySpisChk.querySelector("input").checked, novySpisNazev: novySpisNazev.value, umisteni: umisteni.value, odes: F.odes ? F.odes.id : null, cas: cas.value, odesl: odesl.value, cjOdes: cjOdes.value };
     }
     const saveBtn = UI.btn("Uložit koncept", { icon: "save", block: true, lg: true, onClick: () => { st.state.koncept = Object.assign(collect(), { files: files.map((f) => f.nazev) }); st.commit(); UI.toast("Koncept byl uložen. Soubory je po obnovení stránky nutné připojit znovu.", "ok"); } });
     const submitBtn = UI.btn("Zaevidovat a předat", { icon: "send", kind: "primary", block: true, lg: true, onClick: submit });
@@ -104,7 +110,7 @@
       if (files.some((f) => f.stav === "chyba")) { filesErr.textContent = "Odeberte nepřijaté soubory."; first = first || dz; }
       if (first) { first.focus(); UI.toast("Formulář obsahuje chyby – opravte označená pole.", "err"); return; }
       const dnu = parseInt(c.priorita, 10);
-      const form = { zpusob: c.zpusob, odesilatelId: F.odes.id, vec: c.vec, datumDoruceni: dIso, druhZasilky: c.druhZas, pocetListu: parseInt(c.listu, 10), pocetPriloh: parseInt(c.priloh, 10) || 0, vsId: c.spisId ? null : c.vsId, spisId: c.spisId || null, zpracovatelId: c.zprac, lhuta: dnu ? U.addDays(st.today(), dnu) : null, fyzickeUmisteni: c.umisteni,
+      const form = { zpusob: c.zpusob, odesilatelId: F.odes.id, vec: c.vec, datumDoruceni: dIso, druhZasilky: c.druhZas, pocetListu: parseInt(c.listu, 10), pocetPriloh: parseInt(c.priloh, 10) || 0, vsId: c.spisId ? null : c.vsId, spisId: c.spisId || null, zpracovatelId: c.zprac, lhuta: dnu ? U.addDays(st.today(), dnu) : null, fyzickeUmisteni: c.umisteni, casDoruceni: analog ? "" : c.cas, odeslaniOdesilatelem: c.odesl, cjOdesilatele: c.cjOdes,
         komponenty: files.map((f, i) => ({ nazev: f.nazev, format: f.format, velikost: f.velikost, hash: f.hash, hlavni: i === 0 })) };
       if (c.novySpis && !c.spisId) form.noveSpis = { nazev: c.novySpisNazev.trim() || c.vec.trim().slice(0, 80), zpracovatelId: c.zprac, tsId: null };
       const v = D.vs(form.vsId);
@@ -133,7 +139,7 @@
         h("div", { class: "split wide-left", style: { alignItems: "start" } },
           h("div", { class: "stack" },
             h("section", { class: "card card-pad" }, h("div", { class: "row" }, h("span", { class: "badge b-primary" }, "PODATELNA"), h("span", { class: "muted body-sm" }, "Č. j. bude přiděleno po zaevidování")), h("h1", { class: "h-lg", style: { margin: "8px 0 6px" } }, "Příjem příchozího dokumentu"), h("p", { class: "muted" }, "Kompletní evidence doručeného dokumentu dle zákona č. 499/2004 Sb. Vyplňte povinná pole označená hvězdičkou a ztotožněte odesílatele ve jmenném rejstříku.")),
-            sec(1, "Základní údaje", [h("div", { class: "field" }, h("div", { class: "lbl" }, "Způsob doručení ", h("span", { class: "req" }, "*")), radios), druhField, h("div", { class: "form-grid" }, UI.field("Datum doručení", datumWrap, { req: true, err: datumErr }), listuField, UI.field("Počet příloh", priloh)), umisteniField, UI.field("Věc / popis dokumentu", vec, { req: true, err: vecErr })]),
+            sec(1, "Základní údaje", [h("div", { class: "field" }, h("div", { class: "lbl" }, "Způsob doručení ", h("span", { class: "req" }, "*")), radios), druhField, h("div", { class: "form-grid" }, UI.field("Datum doručení", datumWrap, { req: true, err: datumErr }), listuField, UI.field("Počet příloh", priloh)), umisteniField, h("div", { class: "form-grid" }, casField, odeslField), cjOdesField, UI.field("Věc / popis dokumentu", vec, { req: true, err: vecErr })]),
             sec(2, "Povinná vazba na odesílatele", [UI.field("Vyhledat subjekt ve jmenném rejstříku", ta.el, { req: true, err: odesErr }), h("div", { class: "row" }, newOsoba, delOsoba), odesBox], h("span", { class: "badge b-primary plain" }, "Jmenný rejstřík")),
             sec(3, "Komponenta / příloha", uploader.nodes)),
           h("div", { class: "stack" },

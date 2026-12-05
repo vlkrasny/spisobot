@@ -26,7 +26,7 @@
     const stats = D.stats(), me = stats.me, today = st.today();
     const vis = (arr) => arr.filter((e) => !R.hidden(e) && e.stav !== "znicena" && e.stav !== "prenesena");
     const docs = vis(st.state.docs), spisy = vis(st.state.spisy);
-    const cnt = (stav) => docs.filter((d) => d.stav === stav).length + spisy.filter((s) => s.stav === stav).length;
+    const cnt = (stav) => docs.filter((d) => d.stav === stav).length + spisy.filter((s) => (stav === "uzavrena" ? D.spisUzavren(s) : s.stav === stav)).length;
     const otv = cnt("otevrena"), vyr = cnt("vyrizena"), uzav = cnt("uzavrena");
     const total = otv + vyr + uzav;
     const lh = stats.lhuty.filter((l) => l.dnu <= 7 && (me.role !== "zpracovatel" || l.e.zpracovatelId === me.id));
@@ -48,7 +48,7 @@
     st.state.docs.forEach((d) => { if (!R.hidden(d) && d.stav !== "znicena" && d.stav !== "prenesena" && !d.spisId && (!owner || d.zpracovatelId === owner)) mine.push({ kind: "dokument", e: d }); });
     st.state.spisy.forEach((s) => { if (!R.hidden(s) && s.stav !== "znicena" && s.stav !== "prenesena" && (!owner || s.zpracovatelId === owner)) mine.push({ kind: "spis", e: s }); });
     mine.sort((a, b) => (b.e.posledniZmena || "").localeCompare(a.e.posledniZmena || ""));
-    let fStav = "all", fText = "";
+    let fStav = "all", fText = "", fDruh = "all";
     const count = h("span", { class: "chip" }, mine.length + " položek");
     const tbl = UI.table({
       rows: mine, pageSize: 7, caption: "Moje dokumenty a spisy", rowKey: (r) => r.kind + r.e.id, onRow: (r) => openEntity(r.kind, r.e.id),
@@ -56,13 +56,13 @@
       columns: [
         { key: "id", label: "Číslo jednací / spisová značka", val: (r) => D.ident(r.e), render: (r) => entLink(r.kind, r.e) },
         { key: "nazev", label: "Název / věc", val: (r) => (r.kind === "spis" ? r.e.nazev : r.e.vec), render: (r) => h("span", { class: "trunc", style: { display: "block", maxWidth: "38ch" }, title: r.kind === "spis" ? r.e.nazev : r.e.vec }, r.kind === "spis" ? r.e.nazev : r.e.vec) },
-        { key: "typ", label: "Typ entity", val: (r) => (r.kind === "spis" ? "Spis" : "Dokument") },
+        { key: "typ", label: "Druh", val: (r) => (r.kind === "spis" ? "Spis" : UI.druhDokumentu(r.e)), render: (r) => (r.kind === "spis" ? h("span", { class: "badge plain b-closed", title: "Spis" }, ic("folder"), "Spis") : UI.druhBadge(r.e)) },
         { key: "stav", label: "Stav", val: (r) => r.e.stav, render: (r) => UI.stavBadge(r.e) }
       ]
     });
     const apply = () => {
       const q = U.fold(fText);
-      const rows = mine.filter((r) => (fStav === "all" || r.e.stav === fStav) && (!q || U.fold(D.ident(r.e) + " " + (r.e.nazev || r.e.vec)).indexOf(q) >= 0));
+      const rows = mine.filter((r) => (fStav === "all" || r.e.stav === fStav) && (fDruh === "all" || (fDruh === "spis" ? r.kind === "spis" : r.kind === "dokument" && UI.druhDokumentu(r.e) === fDruh)) && (!q || U.fold(D.ident(r.e) + " " + (r.e.nazev || r.e.vec)).indexOf(q) >= 0));
       tbl.setRows(rows); count.textContent = rows.length + " položek";
     };
     const seg = h("div", { class: "seg", role: "group", "aria-label": "Filtr stavu" });
@@ -70,10 +70,15 @@
       const b = h("button", { type: "button", "aria-pressed": v === "all" ? "true" : "false", onclick: () => { fStav = v; U.$$("button", seg).forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); apply(); } }, l);
       seg.appendChild(b);
     });
+    const segD = h("div", { class: "seg", role: "group", "aria-label": "Filtr druhu" });
+    [["all", "Vše"], ["dorucene", "Doručené"], ["vlastni", "Vlastní"], ["spis", "Spisy"]].forEach(([v, l]) => {
+      const b = h("button", { type: "button", "aria-pressed": v === "all" ? "true" : "false", onclick: () => { fDruh = v; U.$$("button", segD).forEach((x) => x.setAttribute("aria-pressed", x === b ? "true" : "false")); apply(); } }, l);
+      segD.appendChild(b);
+    });
     const search = h("div", { class: "input-icon", style: { flex: "1 1 200px" } }, ic("search"), h("input", { class: "input", type: "search", "aria-label": "Hledat ČJ, spis, věc", placeholder: "Hledat ČJ, spis, věc…", oninput: (e) => { fText = e.target.value; apply(); } }));
     const mineCard = h("section", { class: "card" },
       h("div", { class: "card-head" }, h("h2", null, ic("folderOpen"), "Moje dokumenty a spisy", count)),
-      h("div", { class: "row", style: { padding: "var(--sp-md) var(--sp-lg)" } }, seg, search), tbl.el);
+      h("div", { class: "row", style: { padding: "var(--sp-md) var(--sp-lg)", flexWrap: "wrap" } }, seg, segD, search), tbl.el);
 
     /* blížící se lhůty */
     const lhutyList = lh.slice(0, 5).map((l) => {

@@ -9,6 +9,45 @@
   /* Údaje o zařazení entity do skartačního řízení (zařazen do výběru, rozhodnutí archivu, IdentifikatorDA). */
   C.vyberText = (v) => "Návrh " + v.navrhId + (v.operace ? " · operace „" + v.operace + "“" : "") + (v.skartacniRizeniId ? " · identifikátor řízení " + v.skartacniRizeniId : "") + (v.idDA ? " · IdentifikatorDA " + v.idDA : "");
 
+  /* Údaje o vyřazení entity (zničení nebo přenos do digitálního archivu) jako dvojice [název, hodnota]. */
+  C.vyrazeniPolozky = (e) => {
+    const v = e && e.vyrazeni; if (!v) return [];
+    const predano = e.stav === "prenesena";
+    return [
+      [predano ? "Datum přenosu do digitálního archivu" : "Datum zničení", U.fmtDate(v.datum)],
+      ["Operace", v.operace || "–"],
+      ["Důvod vyřazení", v.duvod || "–"],
+      predano ? ["Identifikátor v digitálním archivu", v.idDA || "–"] : null,
+      ["Identifikace rozhodnutí archivu", v.skartacniRizeniId || "–"],
+      predano ? ["Identifikátor přejímky", v.prejimkaId || "–"] : null,
+      ["Skartační řízení (návrh)", v.navrhId || "–"]
+    ].filter(Boolean);
+  };
+
+  /* Metadata komponenty (příloha č. 8 VMV 85/2024) jako rozbalovací blok. */
+  C.komponentaMeta = (d, k) => {
+    const ln = (t) => h("div", { class: "body-sm" }, t);
+    const puvodni = k.zPuvodni ? d.komponenty.find((x) => x.id === k.zPuvodni) : null;
+    const odvozene = d.komponenty.filter((x) => x.zPuvodni === k.id);
+    const zp = (k.zajistovaciPrvky || []).map((p, i) => h("div", { class: "stack", style: { gap: "2px", marginTop: "6px" } },
+      h("div", { class: "label-md" }, "Zajišťovací prvek " + (i + 1) + ": " + p.typ + (p.uroven ? " (" + p.uroven + ")" : "")),
+      UI.kv([["Poskytovatel", p.poskytovatel], ["Podepisující", p.podepisujici], ["Identifikace certifikátu", p.certifikatId || "–"], ["Platnost certifikátu", U.fmtDate(p.platnostOd) + " – " + U.fmtDate(p.platnostDo)],
+        ["Rozhodný okamžik ověření", p.rozhodnyOkamzik ? U.fmtDateTime(p.rozhodnyOkamzik, true) : "–"], ["Ověřeno", U.fmtDateTime(p.overeno, true)], ["Způsob ověření", p.overeniZpusob || "–"],
+        ["Výsledek ověření", h("span", { class: p.vysledek === "platný" ? "ok-text" : "danger-text" }, p.vysledek)], ["Zneplatnění certifikátu", p.zneplatneni ? U.fmtDate(p.zneplatneni) : "nezneplatněn"]])));
+    return h("details", { class: "komp-meta", style: { marginTop: "4px" } }, h("summary", { class: "body-sm link", style: { cursor: "pointer" } }, "Metadata komponenty"),
+      h("div", { style: { marginTop: "6px" } }, UI.kv([
+        ["Identifikátor komponenty", h("span", { class: "mono" }, k.id)], ["Název souboru", k.nazev], ["Formát", k.format], ["Verze", String(k.verze || 1)], ["Velikost", U.bytes(k.velikost)],
+        ["Typ komponenty", k.typ === "puvodni" ? "původní" : k.typ === "vedlejsi" ? "vedlejší" : "hlavní"],
+        ["Hash (" + (k.hashAlgo || "SHA-256") + ")", h("span", { class: "hash" }, k.hash || "–")],
+        ["Stav schválení", k.schvaleno ? "Schváleno (1)" : "Neschváleno (0)"],
+        ["Datum poslední změny", k.datumZmeny ? U.fmtDate(k.datumZmeny) : "–"],
+        k.datumZniceni ? ["Datum zničení komponenty", U.fmtDate(k.datumZniceni)] : null,
+        puvodni ? ["Související komponenta", "Vznikla konverzí z „" + puvodni.nazev + "“ (" + puvodni.id + ")"] : null,
+        odvozene.length ? ["Související komponenty", odvozene.map((x) => "„" + x.nazev + "“ (" + x.id + ")").join(", ")] : null,
+        ["Zajišťovací prvky", (k.zajistovaciPrvky || []).length ? String(k.zajistovaciPrvky.length) : "žádné"]
+      ]), zp.length ? h("div", { class: "stack", style: { gap: "4px" } }, zp) : null));
+  };
+
   C.userOptions = (roles) => st.state.users.filter((u) => D.uzivatelAktivni(u) && (!roles || D.rolesOf(u).some((r) => roles.indexOf(r) >= 0))).map((u) => ({ v: u.id, l: u.jmeno + " – " + u.uzel }));
 
   /* ---------- časová osa z transakčního protokolu ---------- */
@@ -263,6 +302,30 @@
     if (UI.result(r, "Entita byla znepřístupněna.") && done) done();
   };
 
+  /* ---------- spisovna: předání, převzetí a vrácení spisu ---------- */
+  C.predejDoSpisovnyDialog = async function (s, done) {
+    const why = D.whyNotPredat(s);
+    if (why) { UI.toast(why, "warn"); return; }
+    const ok = await UI.confirm({ title: "Předat spis do spisovny", text: "Spis " + s.znacka + " (" + s.nazev + ") bude předán do spisovny a bude čekat na převzetí. Pracovník spisovny po převzetí zapíše jeho fyzické umístění. Do předání lze spis vrátit.", okLabel: "Předat do spisovny", icon: "archive" });
+    if (ok && UI.result(D.predejDoSpisovny(s.id), "Spis byl předán do spisovny.") && done) done();
+  };
+  C.prevezmiSpisDialog = function (s, done) {
+    const um = UI.input({ placeholder: "Např. Spisovna, regál B2, box 21", maxlength: 200, value: "" });
+    const err = UI.errBox();
+    um.addEventListener("input", () => UI.setErr(um, err, ""));
+    UI.modal({ title: "Převzít spis ve spisovně", size: "narrow", body: [h("p", null, h("strong", null, s.znacka), " – ", s.nazev), h("p", { class: "muted body-sm" }, "Předal: " + (s.spisovna && s.spisovna.predano ? st.userName(s.spisovna.predano.uzivatelId) + ", " + U.fmtDate(s.spisovna.predano.datum) : "–")), UI.field("Fyzické umístění ve spisovně", um, { req: true, err })],
+      buttons: [{ label: "Zrušit", value: null }, { label: "Převzít", kind: "primary", icon: "checkCircle", onClick: () => {
+        const r = D.prevezmiVeSpisovne(s.id, { umisteni: um.value });
+        if (!r.ok) { if (r.pole === "umisteni") { UI.setErr(um, err, r.error); um.focus(); } else UI.toast(r.error, "err"); return false; }
+        UI.toast("Spis byl převzat ve spisovně.", "ok"); if (done) done();
+      } }] });
+  };
+  C.vratZeSpisovnyDialog = async function (s, done) {
+    const why = D.whyNotVratit(s);
+    if (why) { UI.toast(why, "warn"); return; }
+    const d = await UI.askReason({ title: s.stav === "predana" ? "Zrušit předání do spisovny" : "Vrátit spis ze spisovny", text: "Spis " + s.znacka + " se vrátí do stavu „Uzavřený“. Důvod se zapíše do transakčního protokolu.", label: "Důvod vrácení", okLabel: "Vrátit spis", icon: "rotate", placeholder: "Např. spis je potřeba doplnit nebo znovu otevřít" });
+    if (d && UI.result(D.vratZeSpisovny(s.id, d), "Spis byl vrácen do stavu Uzavřený.") && done) done();
+  };
   /* ---------- tisk / export ---------- */
   C.csv = function (name, rows) { U.download(name, "text/csv", U.csv(rows)); };
 })(window.ESSL);

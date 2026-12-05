@@ -32,9 +32,9 @@
     if (a === "zrusit" && s.stav !== "vyrizena") return "Spis není vyřízen.";
     if (a === "uzavrit" && s.stav === "otevrena") return "Spis je nejprve nutné vyřídit.";
     if (a === "uzavrit" && s.stav !== "vyrizena") return "Spis je již uzavřen.";
-    if (a === "otevrit") { if (s.stav !== "uzavrena") return "Spis není uzavřen."; if (s.pozastaveni) return "Spis má pozastavenou skartační operaci."; }
-    if (a === "vlozit" && s.stav !== "otevrena") return s.stav === "uzavrena" ? "Do uzavřeného spisu nelze vkládat dokumenty (3.4.6)." : "Spis je vyřízen – vkládání je zablokováno.";
-    if (a === "upravit" && s.stav === "uzavrena") return "Uzavřený spis nelze upravovat.";
+    if (a === "otevrit") { if (s.stav === "predana" || s.stav === "vespisovne") return "Spis je ve spisovně. Nejprve ho vraťte ze spisovny."; if (s.stav !== "uzavrena") return "Spis není uzavřen."; if (s.pozastaveni) return "Spis má pozastavenou skartační operaci."; }
+    if (a === "vlozit" && s.stav !== "otevrena") return D.spisUzavren(s) ? "Do uzavřeného spisu nelze vkládat dokumenty (3.4.6)." : "Spis je vyřízen – vkládání je zablokováno.";
+    if (a === "upravit" && D.spisUzavren(s)) return "Uzavřený spis nelze upravovat.";
     return "";
   }
 
@@ -125,7 +125,7 @@
     const docs = D.docsOf(s.id);
     const area = h("div", { class: "print-area" },
       h("h2", { style: { margin: "0 0 12px" } }, "Obal spisu"),
-      h("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: "13px" } }, [["Spisová značka", s.znacka], ["Název spisu", s.nazev], ["Věcná skupina", D.vsLabel(s.vsId)], ["Skartační režim", D.rezimView(s).label + (D.rokVyrazeni(s) ? " (rok vyřazení " + D.rokVyrazeni(s) + ")" : "")], ["Zpracovatel", st.userName(s.zpracovatelId)], ["Založeno", U.fmtDate(s.datumZalozeni)], ["Uzavřeno", s.datumUzavreni ? U.fmtDate(s.datumUzavreni) : "–"], ["Fyzické umístění", s.umisteni || "–"], ["Klíčová slova", (s.klicovaSlova || []).join(", ") || "–"], ["Šanony", D.sanonyOfSpis(s.id).map((x) => x.oznaceni + " (" + x.nazev + ")").join("; ") || "–"]].map((r) => h("tr", null, h("th", { style: { textAlign: "left", padding: "4px 8px", border: "1px solid #999", width: "30%" } }, r[0]), h("td", { style: { padding: "4px 8px", border: "1px solid #999" } }, r[1])))),
+      h("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: "13px" } }, [["Spisová značka", s.znacka], ["Identifikátor (JID)", s.jid || "–"], ["Název spisu", s.nazev], ["Věcná skupina", D.vsLabel(s.vsId)], ["Skartační režim", D.rezimView(s).label], ["Skartační rok", D.rokVyrazeni(s) ? String(D.rokVyrazeni(s)) : "–"], ["Zpracovatel", st.userName(s.zpracovatelId)], ["Založeno", U.fmtDate(s.datumZalozeni)], ["Uzavřeno", s.datumUzavreni ? U.fmtDate(s.datumUzavreni) : "–"], ["Fyzické umístění", s.umisteni || "–"], ["Instrukce nebo komentář", s.instrukce || "–"], ["Klíčová slova", (s.klicovaSlova || []).join(", ") || "–"], ["Šanony", D.sanonyOfSpis(s.id).map((x) => x.oznaceni + " (" + x.nazev + ")").join("; ") || "–"]].map((r) => h("tr", null, h("th", { style: { textAlign: "left", padding: "4px 8px", border: "1px solid #999", width: "30%" } }, r[0]), h("td", { style: { padding: "4px 8px", border: "1px solid #999" } }, r[1])))),
       h("h3", { style: { margin: "16px 0 6px" } }, "Soupis dokumentů (" + docs.length + ")"),
       h("table", { style: { width: "100%", borderCollapse: "collapse", fontSize: "12px" } }, h("tr", null, ["Poř.", "Číslo jednací", "Věc", "Datum"].map((t) => h("th", { style: { textAlign: "left", padding: "3px 6px", border: "1px solid #999" } }, t))), docs.map((d, i) => h("tr", null, [i + 1, d.cj, d.vec, U.fmtDate(d.datumDoruceni || d.datumVytvoreni)].map((t) => h("td", { style: { padding: "3px 6px", border: "1px solid #999" } }, String(t)))))));
     UI.modal({ title: "Obal spisu – tisk", size: "wide", body: [area], buttons: [{ label: "Zavřít", value: null }, { label: "Tisknout", kind: "primary", icon: "printer", onClick: () => { window.print(); return false; } }] });
@@ -138,11 +138,12 @@
     const lhuta = UI.dateIn({ value: s.lhutaVyrizeni || "" });
     const um = UI.input({ value: s.umisteni || "" });
     const zp = UI.select(C.userOptions(["zpracovatel", "spravce"]), s.zpracovatelId);
+    const ins = h("textarea", { class: "textarea", rows: 2, maxlength: 500 }); ins.value = s.instrukce || "";
     const omez = UI.check("Omezený přístup (jen zpracovatel a posuzovatel)", { checked: !!(s.pristup && s.pristup.rezim === "omezeny") });
     const err = UI.errBox();
-    UI.modal({ title: "Upravit spis " + s.znacka, size: "wide", body: [UI.field("Název", nazev, { req: true, err }), h("div", { class: "form-grid" }, UI.field("Zpracovatel", zp), UI.field("Lhůta k vyřízení", lhuta), UI.field("Fyzické umístění", um)), omez], buttons: [{ label: "Zrušit", value: null }, { label: "Uložit", kind: "primary", icon: "save", onClick: () => {
+    UI.modal({ title: "Upravit spis " + s.znacka, size: "wide", body: [UI.field("Název", nazev, { req: true, err }), h("div", { class: "form-grid" }, UI.field("Zpracovatel", zp), UI.field("Lhůta k vyřízení", lhuta), UI.field("Fyzické umístění", um)), UI.field("Instrukce nebo komentář k oběhu spisu", ins, { help: "Nepovinné, nejvýše 500 znaků." }), omez], buttons: [{ label: "Zrušit", value: null }, { label: "Uložit", kind: "primary", icon: "save", onClick: () => {
       if (!nazev.value.trim()) { UI.setErr(nazev, err, "Název nesmí být prázdný."); return false; }
-      const r = D.upravSpis(s.id, { nazev: nazev.value.trim(), zpracovatelId: zp.value, lhutaVyrizeni: lhuta.value || null, umisteni: um.value.trim() });
+      const r = D.upravSpis(s.id, { nazev: nazev.value.trim(), zpracovatelId: zp.value, lhutaVyrizeni: lhuta.value || null, umisteni: um.value.trim(), instrukce: ins.value.trim() });
       if (!UI.result(r, "Spis byl uložen.")) return false;
       const want = omez.querySelector("input").checked;
       if (want !== !!(s.pristup && s.pristup.rezim === "omezeny")) { s.pristup = want ? { rezim: "omezeny", povoleno: [s.zpracovatelId] } : null; st.log("Změna metadat", s.znacka, want ? "Nastaven omezený přístup (5.1.2)." : "Omezený přístup zrušen."); st.commit(); }
@@ -154,7 +155,7 @@
     const hidden = R.hidden(s);
     const wrap = h("div", { class: "stack" });
     if (hidden) {
-      wrap.appendChild(UI.card(s.znacka, "folder", h("div", { class: "card-pad" }, UI.banner("info", "Spis byl zničen", "Zůstala pouze hlavička metadat (7.2.14)."), h("div", { style: { marginTop: "var(--sp-md)" } }, UI.kv([["Spisová značka", s.znacka], ["Stav", "Zničený"]])))));
+      wrap.appendChild(UI.card(s.znacka, "folder", h("div", { class: "card-pad" }, UI.banner("info", "Spis byl zničen", "Zůstala pouze hlavička metadat (7.2.14)."), h("div", { style: { marginTop: "var(--sp-md)" } }, UI.kv([["Spisová značka", s.znacka], ["Identifikátor (JID)", s.jid], ["Stav", "Zničený"]].concat(C.vyrazeniPolozky(s)))))));
       return wrap;
     }
     const acc = R.access(s);
@@ -162,26 +163,32 @@
     const rv = D.rezimView(s);
     const conf = D.conflictOf(s);
     const act = (r, m) => { if (UI.result(r, m)) C.reload(); };
+    const sbtn = (label, icon, why, fn, kind) => UI.btn(label, { icon, kind: kind || "ghost", sm: true, disabled: !!why, title: why, onClick: fn });
     const btn = (label, icon, a, fn, kind) => { const why = whyNot(s, a); return UI.btn(label, { icon, kind: kind || "ghost", sm: true, disabled: !!why, title: why, onClick: fn }); };
     const typPath = s.tsId ? (st.idx.ts[s.tsId].nazev + " › " + ((st.idx.ts[s.tsId].soucasti.find((x) => x.id === s.soucastId) || {}).nazev || "") + " › díl " + (st.idx.dily[s.dilId] ? st.idx.dily[s.dilId].od.slice(0, 4) : "")) : null;
 
     const head = h("section", { class: "card card-pad stack", style: { gap: "var(--sp-md)" } },
-      h("div", { class: "row" }, h("span", { class: "link mono", style: { fontSize: "14px" } }, s.znacka), UI.stavBadge(s), UI.extraBadges(s)),
+      h("div", { class: "row" }, h("span", { class: "link mono", style: { fontSize: "14px" } }, s.znacka), UI.stavBadge(s), UI.extraBadges(s), s.jid ? h("span", { class: "muted body-sm mono", title: "Identifikátor spisu (JID)" }, s.jid) : null),
       h("h2", { class: "h-md" }, s.nazev),
       h("div", { class: "muted body-sm" }, "Zpracovatel: ", h("strong", { style: { color: "var(--text)" } }, st.userName(s.zpracovatelId)), " • Založeno: " + U.fmtDate(s.datumZalozeni) + (s.lhutaVyrizeni ? " • Lhůta: " + U.fmtDate(s.lhutaVyrizeni) : "")),
       h("div", { class: "row" },
         btn("Vyřídit spis", "checkCircle", "vyridit", () => act(D.vyridSpis(s.id), "Spis byl vyřízen.")),
         s.stav === "vyrizena" ? btn("Zrušit vyřízení", "rotate", "zrusit", () => act(D.zrusVyrizeniSpisu(s.id), "Vyřízení spisu bylo zrušeno.")) : null,
         btn("Uzavřít spis", "lock", "uzavrit", () => uzavritDialog(s)),
-        btn("Znovuotevřít spis", "unlock", "otevrit", () => otevritDialog(s), s.stav === "uzavrena" ? "primary" : "ghost"),
+        btn("Znovuotevřít spis", "unlock", "otevrit", () => otevritDialog(s)),
+        s.stav === "uzavrena" ? sbtn("Předat do spisovny", "archive", D.whyNotPredat(s), () => C.predejDoSpisovnyDialog(s, () => C.reload()), "primary") : null,
+        s.stav === "predana" ? sbtn("Převzít ve spisovně", "checkCircle", R.can("spis.prevzit") ? "" : R.denyReason("spis.prevzit"), () => C.prevezmiSpisDialog(s, () => C.reload()), "primary") : null,
+        s.stav === "predana" || s.stav === "vespisovne" ? sbtn(s.stav === "predana" ? "Zrušit předání" : "Vrátit ze spisovny", "rotate", D.whyNotVratit(s), () => C.vratZeSpisovnyDialog(s, () => C.reload())) : null,
         btn("Upravit", "pencil", "upravit", () => upravDialog(s)),
         UI.btn("Tisk obalu", { icon: "printer", kind: "ghost", sm: true, onClick: () => obalDialog(s) }),
-        UI.btn("Znepřístupnit", { icon: "shieldX", kind: "ghost", sm: true, disabled: !!(docs.length || !R.can("spis.edit") || st.ui.role !== "spravce" || s.pozastaveni), title: docs.length ? "Znepřístupnit lze pouze spis bez dokumentů – znepřístupněte jednotlivé dokumenty." : st.ui.role !== "spravce" ? "Spis bez dokumentů smí znepřístupnit pouze správce." : s.pozastaveni ? "Skartační operace je pozastavena." : "", onClick: () => C.znepristupniDialog("s:" + s.id, () => C.reload()) })),
-      s.stav === "uzavrena" ? h("div", { class: "note" }, ic("alertCircle"), h("div", null, "Do uzavřeného spisu nelze vkládat ani z něj vyjímat dokumenty.")) : null,
+        UI.btn("Znepřístupnit", { icon: "shieldX", kind: "ghost", sm: true, disabled: !!(docs.length || !R.can("spis.edit") || !R.hasRole("spravce") || s.pozastaveni), title: docs.length ? "Znepřístupnit lze pouze spis bez dokumentů – znepřístupněte jednotlivé dokumenty." : !R.hasRole("spravce") ? "Spis bez dokumentů smí znepřístupnit pouze správce." : s.pozastaveni ? "Skartační operace je pozastavena." : "", onClick: () => C.znepristupniDialog("s:" + s.id, () => C.reload()) })),
+      D.spisUzavren(s) ? h("div", { class: "note" }, ic("alertCircle"), h("div", null, "Do uzavřeného spisu nelze vkládat ani z něj vyjímat dokumenty.")) : null,
+      s.stav === "predana" ? UI.banner("warn", "Spis je předán do spisovny a čeká na převzetí", "Předal " + st.userName(s.spisovna.predano.uzivatelId) + " dne " + U.fmtDate(s.spisovna.predano.datum) + ". Pracovník spisovny po převzetí zapíše fyzické umístění.") : null,
+      s.stav === "vespisovne" ? UI.banner("info", "Spis je ve spisovně", "Převzal " + st.userName(s.spisovna.prevzato.uzivatelId) + " dne " + U.fmtDate(s.spisovna.prevzato.datum) + ", umístění: " + s.spisovna.umisteni + ".") : null,
       s.znepristupneno ? UI.banner("danger", "Spis je znepřístupněn", s.znepristupneno.duvod, R.can("znepristupnit.zpristupnit") ? UI.btn("Zpřístupnit", { sm: true, icon: "unlock", onClick: () => act(D.zpristupni("s:" + s.id), "Spis byl zpřístupněn.") }) : null) : null,
       s.pozastaveni ? UI.banner("warn", "Skartační operace je pozastavena", s.pozastaveni.duvod + " (od " + U.fmtDate(s.pozastaveni.od) + ")") : null,
       conf ? UI.banner("warn", "Konflikt skartačních režimů (6.1.8)", conf.map((c) => c.zdroj + ": " + D.rezimLabel(c.r)).join(" • ") + ". Vyhodnotí se ve skartačním řízení: A přebíjí S, rok vyřazení se určí nejvzdálenější.") : null,
-      s.vysledekKonfliktu ? UI.banner("info", "Konflikt režimů byl vyhodnocen", "Výsledný režim " + s.vysledekKonfliktu.znak + ", rok vyřazení " + s.vysledekKonfliktu.rokVyrazeni + " (z " + s.vysledekKonfliktu.puvodni.join(" × ") + "; " + U.fmtDate(s.vysledekKonfliktu.datum) + ").") : null,
+      s.vysledekKonfliktu ? UI.banner("info", "Konflikt režimů byl vyhodnocen", "Výsledný režim " + s.vysledekKonfliktu.znak + ", skartační rok " + s.vysledekKonfliktu.rokVyrazeni + " (z " + s.vysledekKonfliktu.puvodni.join(" × ") + "; " + U.fmtDate(s.vysledekKonfliktu.datum) + ").") : null,
       acc === "identifikace" ? UI.banner("warn", "Omezený přístup (5.1.2)", "K obsahu spisu nemáte oprávnění.") : null);
     wrap.appendChild(head);
     if (acc === "identifikace") return wrap;
@@ -190,9 +197,15 @@
     const tile = (k, v) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v == null || v === "" ? "–" : v));
     wrap.appendChild(h("section", { class: "card card-pad" }, h("div", { class: "tiles" },
       tile("Věcná skupina / díl", h("span", null, ic("network"), " ", D.vsLabel(s.vsId))), typPath ? tile("Typový spis", typPath) : null,
-      tile("Skartační znak a lhůta", h("span", null, UI.rezimChip(rv), rv.rok ? " rok vyřazení " + rv.rok : "")),
-      tile("Spisový uzel", s.uzel), s.stav === "uzavrena" ? tile("Uzavřeno", U.fmtDate(s.datumUzavreni)) : null, s.datumVyrizeni ? tile("Vyřízeno", U.fmtDate(s.datumVyrizeni)) : null,
-      s.umisteni ? tile("Fyzické umístění", s.umisteni) : null, s.vyber ? tile("Skartační řízení", C.vyberText(s.vyber)) : null, (s.jineOsoby || []).length ? tile("Dotčené subjekty", s.jineOsoby.map((id) => UI.osobaLink(id)).reduce((a, x) => (a.length ? a.concat([", ", x]) : [x]), [])) : null)));
+      tile("Skartační znak a lhůta", UI.rezimChip(rv)), tile("Skartační rok", rv.rok ? String(rv.rok) : "–"),
+      tile("Identifikátor (JID)", s.jid), tile("Spisový uzel", s.uzel), D.spisUzavren(s) ? tile("Uzavřeno", U.fmtDate(s.datumUzavreni)) : null,
+      s.spisovna && s.spisovna.predano ? tile("Předáno do spisovny", U.fmtDate(s.spisovna.predano.datum) + " (" + st.userName(s.spisovna.predano.uzivatelId) + ")") : null,
+      s.spisovna && s.spisovna.prevzato ? tile("Převzato ve spisovně", U.fmtDate(s.spisovna.prevzato.datum) + " (" + st.userName(s.spisovna.prevzato.uzivatelId) + ")") : null,
+      s.spisovna && s.spisovna.umisteni ? tile("Umístění ve spisovně", s.spisovna.umisteni) : null, s.datumVyrizeni ? tile("Vyřízeno", U.fmtDate(s.datumVyrizeni)) : null,
+      s.umisteni ? tile("Fyzické umístění", s.umisteni) : null, s.vyber ? tile("Skartační řízení", C.vyberText(s.vyber)) : null, (s.jineOsoby || []).length ? tile("Dotčené subjekty", s.jineOsoby.map((id) => UI.osobaLink(id)).reduce((a, x) => (a.length ? a.concat([", ", x]) : [x]), [])) : null,
+      s.instrukce ? tile("Instrukce nebo komentář", s.instrukce) : null,
+      s.znepristupneno ? tile("Znepřístupněno", U.fmtDate(s.znepristupneno.datum) + " – " + (s.znepristupneno.duvod || "")) : null,
+      ...C.vyrazeniPolozky(s).map((x) => tile(x[0], x[1])))));
 
     /* soupis */
     const whyIns = whyNot(s, "vlozit");
@@ -201,7 +214,7 @@
       { key: "vec", label: "Název dokumentu", sort: false, render: (d) => d.vec },
       { key: "typ", label: "Typ", sort: false, render: (d) => (D.smerLabel[d.smer] || "Příchozí") },
       { key: "dat", label: "Datum", sort: false, render: (d) => U.fmtDate(d.datumDoruceni || d.datumVytvoreni) },
-      { key: "akce", label: "Akce", sort: false, cls: "right", thCls: "right", render: (d) => { const why = s.stav === "uzavrena" ? "Z uzavřeného spisu nelze vyjímat dokumenty (3.4.6)." : s.stav === "vyrizena" ? "Spis je vyřízen." : d.stav !== "otevrena" ? "Vyřízený dokument nelze ze spisu vyjmout." : !R.can("spis.edit") || !R.isOwner(s) ? "Nemáte oprávnění." : ""; return UI.btn("Vyjmout", { icon: "minusCircle", sm: true, disabled: !!why, title: why, onClick: async () => { if (await UI.confirm({ title: "Vyjmout dokument", text: "Dokument " + d.cj + " bude vyjmut ze spisu.", okLabel: "Vyjmout" })) act(D.vyjmiZeSpisu(d.id), "Dokument byl vyjmut."); } }); } }
+      { key: "akce", label: "Akce", sort: false, cls: "right", thCls: "right", render: (d) => { const why = D.spisUzavren(s) ? "Z uzavřeného spisu nelze vyjímat dokumenty (3.4.6)." : s.stav === "vyrizena" ? "Spis je vyřízen." : d.stav !== "otevrena" ? "Vyřízený dokument nelze ze spisu vyjmout." : !R.can("spis.edit") || !R.isOwner(s) ? "Nemáte oprávnění." : ""; return UI.btn("Vyjmout", { icon: "minusCircle", sm: true, disabled: !!why, title: why, onClick: async () => { if (await UI.confirm({ title: "Vyjmout dokument", text: "Dokument " + d.cj + " bude vyjmut ze spisu.", okLabel: "Vyjmout" })) act(D.vyjmiZeSpisu(d.id), "Dokument byl vyjmut."); } }); } }
     ] });
     wrap.appendChild(UI.card("Soupis vložených dokumentů (" + docs.length + ")", "fileText", soupis.el, UI.btn("Vložit dokument", { icon: "plus", sm: true, disabled: !!whyIns, title: whyIns, onClick: () => vlozDokDialog(s) })));
 
@@ -217,11 +230,11 @@
 
     /* křížové odkazy */
     const kriz = (s.kriz || []).map((k) => ({ k, o: D.spis(k.spisId) })).filter((x) => x.o && !R.hidden(x.o));
-    const addWhy = !R.can("spis.edit") ? R.denyReason("spis.edit") : s.stav === "uzavrena" ? "Do uzavřeného spisu nelze přidávat odkazy (3.4.6)." : "";
+    const addWhy = !R.can("spis.edit") ? R.denyReason("spis.edit") : D.spisUzavren(s) ? "Do uzavřeného spisu nelze přidávat odkazy (3.4.6)." : "";
     wrap.appendChild(UI.card("Křížové odkazy na související spisy", "link", h("div", { class: "list-card" }, kriz.length ? kriz.map((x) => h("div", { class: "item-card", style: { display: "flex", gap: "12px", alignItems: "center" } },
       h("a", { href: "#/spisy/" + x.o.id, onclick: UI.stackedClick("spisy", x.o.id), style: { flex: 1, minWidth: 0, color: "inherit", textDecoration: "none" } }, h("div", { class: "link mono" }, x.o.znacka), h("div", { class: "trunc" }, x.o.nazev), h("div", { class: "muted body-sm" }, (x.k.typ === "pevny" ? "Pevný odkaz" : "Volný odkaz") + (x.k.popis ? " – " + x.k.popis : ""))),
       UI.iconBtn("minusCircle", "Odebrat odkaz na " + x.o.znacka, async () => {
-        if (s.stav === "uzavrena") { UI.toast("Z uzavřeného spisu nelze odkazy odebírat (3.4.6).", "warn"); return; }
+        if (D.spisUzavren(s)) { UI.toast("Z uzavřeného spisu nelze odkazy odebírat (3.4.6).", "warn"); return; }
         let duvod = "";
         if (x.k.typ === "pevny") { duvod = await UI.askReason({ title: "Odebrat pevný odkaz", label: "Důvod odebrání", okLabel: "Odebrat", danger: true, icon: "minusCircle" }); if (!duvod) return; }
         else if (!(await UI.confirm({ title: "Odebrat odkaz", text: "Volný odkaz na " + x.o.znacka + " bude odebrán.", okLabel: "Odebrat" }))) return;
@@ -241,7 +254,7 @@
     let sel = ctx.param || null;
     const state = { q: "", stav: "", vs: "" };
     const all = st.state.spisy.filter((s) => true);
-    const stats = { otv: all.filter((s) => s.stav === "otevrena").length, vyr: all.filter((s) => s.stav === "vyrizena").length, uzav: all.filter((s) => s.stav === "uzavrena").length };
+    const stats = { otv: all.filter((s) => s.stav === "otevrena").length, vyr: all.filter((s) => s.stav === "vyrizena").length, uzav: all.filter((s) => D.spisUzavren(s)).length };
     const total = stats.otv + stats.vyr + stats.uzav;
     const count = h("span", { class: "muted body-sm" }, "");
     const tbl = UI.table({ rows: [], pageSize: 10, caption: "Seznam spisů", rowKey: (s) => s.id, rowClass: (s) => (s.id === sel ? "sel" : ""), onRow: (s) => select(s.id), empty: { text: "Žádné spisy neodpovídají filtru.", icon: "folder" },
@@ -274,7 +287,7 @@
     }
 
     const q = h("div", { class: "input-icon" }, ic("search"), h("input", { class: "input", type: "search", "aria-label": "Hledat spisovou značku nebo název", placeholder: "Např. SP-2025/00319…", oninput: (e) => { state.q = e.target.value; apply(); } }));
-    const stavSel = UI.select([{ v: "", l: "Všechny stavy" }, { v: "otevrena", l: "Otevřené" }, { v: "vyrizena", l: "Vyřízené" }, { v: "uzavrena", l: "Uzavřené" }, { v: "znicena", l: "Zničené" }], "", { onchange: (e) => { state.stav = e.target.value; apply(); } });
+    const stavSel = UI.select([{ v: "", l: "Všechny stavy" }, { v: "otevrena", l: "Otevřené" }, { v: "vyrizena", l: "Vyřízené" }, { v: "uzavrena", l: "Uzavřené" }, { v: "predana", l: "Předané do spisovny" }, { v: "vespisovne", l: "Ve spisovně" }, { v: "znicena", l: "Zničené" }], "", { onchange: (e) => { state.stav = e.target.value; apply(); } });
     const vsSel = UI.select([{ v: "", l: "Všechny skupiny" }].concat(st.state.vs.filter((v) => v.parent).sort((a, b) => U.collator.compare(a.znak, b.znak)).map((v) => ({ v: v.id, l: v.znak + " – " + v.nazev }))), "", { onchange: (e) => { state.vs = e.target.value; apply(); } });
     apply();
     tbl.redraw();

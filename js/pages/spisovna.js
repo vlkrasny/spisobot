@@ -95,17 +95,41 @@
 
     const pauseBtn = UI.btn("Pozastavit operaci", { icon: "pause", kind: "warn", disabled: !can, title: !can ? R.denyReason("skartace.manage") : "Pozastaví skartační operaci u vybraných kandidátů", onClick: () => { const k = selKeys(); if (!k.length) { UI.toast("Vyberte v tabulce kandidátů alespoň jednu položku, nebo použijte tlačítko „Pozastavit“ u řádku.", "warn"); return; } pozastav(k); } });
 
+    /* Spisy předané do spisovny a spisy ve spisovně (stavy Předán do spisovny, Ve spisovně). */
+    const predane = D.spisyPredane(), veSpisovne = D.spisyVeSpisovne();
+    const canPrevzit = R.can("spis.prevzit");
+    const kdoKdy = (x) => (x ? U.fmtDate(x.datum) + " (" + st.userName(x.uzivatelId) + ")" : "–");
+    const vratBtn = (s) => { const why = D.whyNotVratit(s); return UI.btn(s.stav === "predana" ? "Zrušit předání" : "Vrátit", { icon: "rotate", sm: true, disabled: !!why, title: why, onClick: () => C.vratZeSpisovnyDialog(s, () => C.reload()) }); };
+    const predaneCard = h("section", { class: "card" }, h("div", { class: "card-head" }, h("div", { class: "row" }, h("h2", null, "Předané spisy čekající na převzetí"), h("span", { class: "chip" }, String(predane.length)))),
+      UI.table({ rows: predane, pageSize: 10, caption: "Spisy předané do spisovny", rowKey: (s) => s.id, empty: { text: "Žádný spis nečeká na převzetí.", icon: "archive" }, columns: [
+        { key: "znacka", label: "Spisová značka", val: (s) => s.znacka, render: (s) => UI.spisLink(s) },
+        { key: "nazev", label: "Název", val: (s) => s.nazev, render: (s) => s.nazev },
+        { key: "predano", label: "Předáno", sort: false, render: (s) => kdoKdy(s.spisovna && s.spisovna.predano) },
+        { key: "label", label: "Skartační znak a lhůta", sort: false, render: (s) => h("span", { class: "chip regime" }, D.rezimView(s).label) },
+        { key: "akce", label: "Akce", sort: false, render: (s) => h("div", { class: "row" }, UI.btn("Převzít", { icon: "checkCircle", kind: "primary", sm: true, disabled: !canPrevzit, title: canPrevzit ? "" : R.denyReason("spis.prevzit"), onClick: () => C.prevezmiSpisDialog(s, () => C.reload()) }), vratBtn(s)) }
+      ] }).el);
+    const veSpisovneCard = h("section", { class: "card" }, h("div", { class: "card-head" }, h("div", { class: "row" }, h("h2", null, "Spisy ve spisovně"), h("span", { class: "chip" }, String(veSpisovne.length)))),
+      UI.table({ rows: veSpisovne, pageSize: 8, caption: "Spisy ve spisovně", rowKey: (s) => s.id, empty: { text: "Ve spisovně zatím nejsou žádné spisy.", icon: "archive" }, columns: [
+        { key: "znacka", label: "Spisová značka", val: (s) => s.znacka, render: (s) => UI.spisLink(s) },
+        { key: "nazev", label: "Název", val: (s) => s.nazev, render: (s) => s.nazev },
+        { key: "umisteni", label: "Umístění ve spisovně", val: (s) => (s.spisovna || {}).umisteni || "", render: (s) => (s.spisovna || {}).umisteni || "–" },
+        { key: "prevzato", label: "Převzato", sort: false, render: (s) => kdoKdy(s.spisovna && s.spisovna.prevzato) },
+        { key: "label", label: "Skartační znak a lhůta", sort: false, render: (s) => h("span", { class: "chip regime" }, D.rezimView(s).label) },
+        { key: "akce", label: "Akce", sort: false, render: (s) => vratBtn(s) }
+      ] }).el);
     const rizeniLink = h("a", { class: "btn btn-secondary", href: "#/skartace" }, ic("gavel"), h("span", null, "Přejít na skartační řízení"));
 
     return {
       crumbs: [{ label: "Spisovna" }],
       node: h("div", { class: "page" },
-        h("section", { class: "card card-pad row between" }, h("div", null, h("div", { class: "row" }, h("span", { class: "badge b-primary plain" }, ic("archive"), "Spisovna"), h("span", { class: "muted body-sm" }, "Posuzovatel skartační operace")), h("h1", { class: "h-lg", style: { marginTop: "6px" } }, "Spisovna")),
+        h("section", { class: "card card-pad row between" }, h("div", null, h("div", { class: "row" }, h("span", { class: "badge b-primary plain" }, ic("archive"), "Spisovna"), h("span", { class: "muted body-sm" }, "Pracovník spisovny a posuzovatel skartační operace")), h("h1", { class: "h-lg", style: { marginTop: "6px" } }, "Spisovna")),
           h("div", { class: "row" }, h("div", { class: "note" }, ic("info"), h("div", null, "Pozastavení blokuje zařazení do návrhu a znepřístupnění.")), pauseBtn)),
-        !can ? UI.banner("info", "Zobrazení pouze pro čtení", "Skartační operace smí provádět pouze role Posuzovatel skartační operace. Pro provedení operací je nutné mít přidělenou tuto roli.") : null,
+        !can ? UI.banner("info", "Zobrazení pouze pro čtení", "Skartační operace (pozastavení, zařazení do návrhu) smí provádět pouze role Posuzovatel skartační operace. Spisy do spisovny přebírá a vrací role Pracovník spisovny.") : null,
         UI.banner("info", "Probíhající skartační řízení: " + bezi.length + " (v přípravě návrhu, tedy ve stavu 0: " + priprava + ")", "Kandidáty lze zařadit do návrhu pouze v řízení ve stavu 0 (Příprava návrhu), případně založit nové řízení. Seznam řízení, jejich průběh, balíčky a vyřazení najdete na samostatné stránce.", rizeniLink),
         confBanner,
-        h("section", { class: "card" }, h("div", { class: "card-head" }, h("div", { class: "row" }, h("h2", null, "Kandidáti s uplynulou skartační lhůtou"), seg), h("div", { class: "row" }, selCount, insBtn)), tbl.el),
+        predaneCard,
+        veSpisovneCard,
+        h("section", { class: "card" }, h("div", { class: "card-head" }, h("div", { class: "row" }, h("h2", { title: "Kandidátem je spis až ve stavu Ve spisovně. Dokument se samostatně neuzavírá, jde do řízení se spisem." }, "Kandidáti s uplynulou skartační lhůtou"), seg), h("div", { class: "row" }, selCount, insBtn)), tbl.el),
         cek)
     };
   }
