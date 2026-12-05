@@ -31,6 +31,9 @@
   D.vsActive = (v) => !v.datumUzavreni;
   D.vsLeaf = (v) => D.vsChildren(v.id).length === 0 && v.parent;
   D.vsLeaves = () => S().vs.filter((v) => D.vsLeaf(v) && D.vsActive(v));
+  /* Stavy spisu po uzavření: uzavřený, předaný do spisovny (čeká na převzetí), ve spisovně. Metadata i obsah jsou ve všech třech zafixovány. */
+  D.SPIS_UZAVRENE = ["uzavrena", "predana", "vespisovne"];
+  D.spisUzavren = (s) => !!s && D.SPIS_UZAVRENE.indexOf(s.stav) >= 0;
 
   /* ============ skartační režimy ============ */
   D.rezimLabel = (r) => (!r ? "–" : r.externi ? r.znak + " / ext. událost" : r.znak + " / " + r.lhuta + " " + U.plural(r.lhuta, "rok", "roky", "let"));
@@ -64,7 +67,7 @@
     if (e.vysledekKonfliktu) return e.vysledekKonfliktu.rokVyrazeni;
     const kind = D.kindOf(e);
     if (kind === "spis") {
-      if (e.stav !== "uzavrena") return null;
+      if (!D.spisUzavren(e)) return null;
       return D.rokVyrazeniRezim(D.rezim(e.rezimId), "spis", e);
     }
     if (e.spisId) { const s = D.spis(e.spisId); return s ? D.rokVyrazeni(s) : null; }
@@ -92,7 +95,7 @@
     });
     (e.kriz || []).filter((k) => k.typ === "pevny").forEach((k) => {
       const o = D.spis(k.spisId);
-      if (o && o.stav === "uzavrena") items.push({ zdroj: "Pevný odkaz " + o.znacka, r: D.rezim(o.rezimId), kind: "spis", e: o });
+      if (o && D.spisUzavren(o)) items.push({ zdroj: "Pevný odkaz " + o.znacka, r: D.rezim(o.rezimId), kind: "spis", e: o });
     });
     const uniq = [];
     items.forEach((it) => { if (it.r && !uniq.some((u) => rezEq(u.r, it.r))) uniq.push(it); });
@@ -119,7 +122,7 @@
     const res = D.computeConflict(s, items);
     if (res.deferred) return fail("Výsledek nelze určit, jeden z režimů čeká na externí spouštěcí událost.");
     const vk = { znak: res.znak, lhuta: res.lhuta, rokVyrazeni: res.rokVyrazeni, puvodni: items.map((i) => D.rezimLabel(i.r)), vitez: res.vitez, datum: st.today(), uzivatelId: st.user().id };
-    const group = [s].concat((s.kriz || []).filter((k) => k.typ === "pevny").map((k) => D.spis(k.spisId)).filter((o) => o && o.stav === "uzavrena"));
+    const group = [s].concat((s.kriz || []).filter((k) => k.typ === "pevny").map((k) => D.spis(k.spisId)).filter((o) => o && D.spisUzavren(o)));
     group.forEach((g) => { g.vysledekKonfliktu = Object.assign({}, vk); g.rokVyrazeni = vk.rokVyrazeni; });
     st.log("Skartace", s.znacka, "Vyhodnocen konflikt skartačních režimů (" + vk.puvodni.join(" × ") + "): výsledek " + vk.znak + ", rok vyřazení " + vk.rokVyrazeni + (group.length > 1 ? ", včetně " + (group.length - 1) + " pevně provázaných spisů" : "") + ".");
     st.commit();
@@ -156,14 +159,19 @@
   D.formatAllowed = (fmt) => D.docAllowedFormats().indexOf(fmt) >= 0 || (fmt === "PDF/A-2b") || /^PDF/.test(fmt);
 
   /* Úprava metadat dokumentu. Číslo jednací a identifikátor (JID) se měnit nedají. `popis` (nepovinné) = popisky polí a formátování hodnot do protokolu. */
-  const DOC_EDIT_KEYS = ["vec", "vsId", "datumDoruceni", "datumVytvoreni", "zpusobDoruceni", "zpusobOdeslani", "druhZasilky", "zpracovatelId", "lhutaVyrizeni", "druhId", "pocetListu", "pocetPriloh", "fyzickeUmisteni", "instrukce"];
+  const DOC_EDIT_KEYS = ["vec", "vsId", "datumDoruceni", "datumVytvoreni", "zpusobDoruceni", "zpusobOdeslani", "druhZasilky", "zpracovatelId", "lhutaVyrizeni", "druhId", "pocetListu", "pocetPriloh", "fyzickeUmisteni", "instrukce", "casDoruceni", "odeslaniOdesilatelem", "cjOdesilatele"];
   D.ZPUSOBY_DORUCENI = ["ISDS", "E-mail", "Listinná zásilka"];
+  /* Zajišťovací prvek komponenty (příloha č. 8 VMV 85/2024): typ, poskytovatel, úroveň, identifikace certifikátu, platnost, rozhodný okamžik, způsob a výsledek ověření, zneplatnění. Identifikátory certifikátů jsou fiktivní. */
+  D.novyZP = function (o) {
+    const kdy = o.overeno || st.nowIso();
+    return Object.assign({ typ: "Uznávaná elektronická pečeť", poskytovatel: "PostSignum QCA 4", uroven: "kvalifikovaná", platnostOd: "2024-02-01", platnostDo: "2026-02-01", vysledek: "platný", overeno: kdy, rozhodnyOkamzik: kdy, overeniZpusob: "Seznam zneplatněných certifikátů (CRL) poskytovatele", zneplatneni: null }, o, { certifikatId: o.certifikatId || "FIKT-" + U.sha256(String(o.podepisujici) + kdy).slice(0, 12).toUpperCase() });
+  };
   D.upravDoc = function (id, patch, popis) {
     const d = D.doc(id);
     if (!d) return fail("Dokument neexistuje.");
     if (d.stav === "uzavrena" || d.stav === "znicena" || d.znepristupneno) return fail("Uzavřený dokument nelze upravovat (metadata jsou zafixována).");
     const sp = d.spisId && D.spis(d.spisId);
-    if (sp && sp.stav === "uzavrena") return fail("Dokument je ve spisu, který je uzavřen.");
+    if (sp && D.spisUzavren(sp)) return fail("Dokument je ve spisu, který je uzavřen.");
     const emp = (v) => (v == null ? "" : v);
     const keys = Object.keys(patch);
     for (const k of keys) if (DOC_EDIT_KEYS.indexOf(k) < 0) return fail("Položku „" + k + "“ nelze upravit (číslo jednací a identifikátor jsou neměnné).");
@@ -191,6 +199,13 @@
       if (k === "pocetPriloh" && !(Number.isInteger(v) && v >= 0 && v <= 999)) return fail("Počet příloh musí být celé číslo 0 až 999.", { pole: k });
       if (k === "pocetListu" && !(Number.isInteger(v) && v >= 1 && v <= 9999)) return fail("Počet listů musí být celé číslo od 1.", { pole: k });
       if ((k === "fyzickeUmisteni" || k === "instrukce") && String(v || "").length > 500) return fail("Text je příliš dlouhý (nejvýše 500 znaků).", { pole: k });
+      if ((k === "casDoruceni" || k === "odeslaniOdesilatelem" || k === "cjOdesilatele") && d.smer !== "prichozi") return fail("Údaj se eviduje pouze u příchozího dokumentu.", { pole: k });
+      if (k === "casDoruceni" && v && (d.podoba !== "digitalni" || !/^\d{2}:\d{2}:\d{2}$/.test(v))) return fail("Čas doručení se eviduje u digitálního dokumentu ve tvaru hh:mm:ss.", { pole: k });
+      if (k === "odeslaniOdesilatelem" && v) {
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(v) || isNaN(Date.parse(v))) return fail("Zadejte platné datum a čas odeslání.", { pole: k });
+        if (v.slice(0, 10) > (patch.datumDoruceni || d.datumDoruceni || st.today())) return fail("Odeslání odesílatelem nemůže následovat po doručení.", { pole: k });
+      }
+      if (k === "cjOdesilatele" && String(v || "").length > 100) return fail("Identifikace dokumentu odesílatele může mít nejvýše 100 znaků.", { pole: k });
     }
     if (!zmenene.length) return ok({ beze: true });
     const zm = [];
@@ -210,7 +225,7 @@
     if (!doc) return fail("Dokument neexistuje.");
     if (doc.stav === "uzavrena" || doc.stav === "znicena" || doc.stav === "prenesena" || doc.znepristupneno) return fail("Uzavřený dokument nelze měnit, komponenty již nelze přidat.");
     const sp = doc.spisId && D.spis(doc.spisId);
-    if (sp && sp.stav === "uzavrena") return fail("Dokument je ve spisu, který je uzavřen.");
+    if (sp && D.spisUzavren(sp)) return fail("Dokument je ve spisu, který je uzavřen.");
     if (!komps || !komps.length) return fail("Připojte alespoň jednu komponentu (soubor).");
     const max = S().nastaveni.maxVelikostMB * 1048576;
     for (const k of komps) {
@@ -220,12 +235,48 @@
     }
     komps.forEach((k) => {
       const hlavni = !doc.komponenty.some((x) => x.typ === "hlavni");
-      doc.komponenty.push({ id: "k-" + U.uid(""), nazev: k.nazev, format: k.format, verze: 1, velikost: k.velikost, typ: hlavni ? "hlavni" : "vedlejsi", schvaleno: false, zajistovaciPrvky: [], text: doc.vec, hash: k.hash });
+      doc.komponenty.push({ id: "k-" + U.uid(""), nazev: k.nazev, format: k.format, verze: 1, velikost: k.velikost, typ: hlavni ? "hlavni" : "vedlejsi", schvaleno: false, zajistovaciPrvky: [], text: doc.vec, hash: k.hash, hashAlgo: "SHA-256", datumZmeny: st.today() });
     });
     doc.posledniZmena = st.today();
     st.log("Změna metadat", doc.cj, "Připojeny komponenty (" + komps.length + "): " + komps.map((k) => "„" + k.nazev + "“").join(", ") + ".");
     st.commit();
     return ok({ pridano: komps.length });
+  };
+
+  /* Volné křížové odkazy dokumentu (NSESSS 4.1.1): jednosměrný odkaz na jiný dokument nebo spis, klíč cíle je d:<id> nebo s:<id>. */
+  function krizDocGuard(id) {
+    const d = D.doc(id);
+    if (!d) return { err: "Dokument neexistuje." };
+    if (d.stav === "uzavrena" || d.stav === "znicena" || d.stav === "prenesena" || d.znepristupneno) return { err: "Uzavřený dokument nelze měnit, odkazy upravit nelze." };
+    const sp = d.spisId && D.spis(d.spisId);
+    if (sp && D.spisUzavren(sp)) return { err: "Dokument je ve spisu, který je uzavřen." };
+    return { d };
+  }
+  D.pridejKrizDoc = function (id, key, popis) {
+    const g = krizDocGuard(id); if (g.err) return fail(g.err);
+    const d = g.d, e = key && /^[ds]:/.test(key) ? D.byKey(key) : null;
+    if (!e) return fail("Vyberte dokument nebo spis, na který se odkazuje.");
+    if (e === d) return fail("Dokument nemůže odkazovat sám na sebe.");
+    if (e.stav === "znicena" || e.stav === "prenesena" || e.znepristupneno) return fail("Na zničenou, předanou nebo znepřístupněnou entitu odkázat nelze.");
+    if (String(popis || "").length > 200) return fail("Popis odkazu může mít nejvýše 200 znaků.");
+    d.kriz = d.kriz || [];
+    if (d.kriz.some((k) => k.cil === key)) return fail("Odkaz na tuto entitu již existuje.");
+    d.kriz.push({ typ: "volny", cil: key, popis: (popis || "").trim() });
+    d.posledniZmena = st.today();
+    st.log("Změna metadat", d.cj, "Přidán volný křížový odkaz na " + D.ident(e) + ".");
+    st.commit();
+    return ok();
+  };
+  D.odeberKrizDoc = function (id, key) {
+    const g = krizDocGuard(id); if (g.err) return fail(g.err);
+    const d = g.d;
+    if (!(d.kriz || []).some((k) => k.cil === key)) return fail("Odkaz neexistuje.");
+    const e = D.byKey(key);
+    d.kriz = d.kriz.filter((k) => k.cil !== key);
+    d.posledniZmena = st.today();
+    st.log("Změna metadat", d.cj, "Odebrán volný křížový odkaz na " + (e ? D.ident(e) : key) + ".");
+    st.commit();
+    return ok();
   };
 
   D.vyridDoc = function (id) {
@@ -248,18 +299,11 @@
     st.commit();
     return ok();
   };
+  /* Dokument se samostatně neuzavírá. Uzavře se pouze uzavřením spisu (D.uzavriSpis); dokument mimo spis uzavřít nelze vůbec. */
   D.uzavriDoc = function (id) {
     const d = D.doc(id);
     if (!d) return fail("Dokument neexistuje.");
-    if (d.spisId) return fail("Dokument zařazený ve spisu se uzavírá uzavřením spisu.");
-    if (d.stav !== "vyrizena") return fail("Uzavřít lze pouze vyřízený dokument.");
-    const bad = (d.komponenty || []).filter((k) => k.typ !== "puvodni" && !/^(PDF\/A|XML|ISDOC|ISDOCX|ZFO|TXT|TIFF|JPEG|PNG)/.test(k.format));
-    if (bad.length) return fail("Komponenty nejsou ve výstupním formátu: " + bad.map((k) => k.nazev).join(", ") + ". Nejprve proveďte převod.");
-    d.stav = "uzavrena"; d.datumUzavreni = st.today(); d.posledniZmena = st.today();
-    d.rokVyrazeni = D.rokVyrazeniRezim(D.rezimDoc(d), "dokument", d);
-    st.log("Změna stavu", d.cj, "Dokument uzavřen; skartační režim " + D.rezimLabel(D.rezimDoc(d)) + ", rok vyřazení " + (d.rokVyrazeni || "po spuštění události") + ".");
-    st.commit();
-    return ok();
+    return fail(d.spisId ? "Dokument se samostatně neuzavírá. Uzavře se uzavřením spisu." : "Dokument mimo spis nelze uzavřít. Nejprve ho vložte do spisu, uzavře se uzavřením spisu.");
   };
 
   D.znepristupni = function (key, duvod) {
@@ -273,11 +317,11 @@
     const u = st.user();
     if (kind === "dokument") {
       const vlastni = e.zpracovatelId === u.id || e.prijalId === u.id;
-      const spravceOk = u.role === "spravce" && !e.spisId;
+      const spravceOk = E.rbac.hasRole("spravce") && !e.spisId;
       if (!vlastni && !spravceOk) return fail("Dokument smí znepřístupnit jeho zpracovatel nebo příjemce; správce pouze dokument nezařazený do spisu (7.2.12).");
     } else {
       if (D.docsOf(e.id).length) return fail("Znepřístupnit lze pouze spis bez dokumentů (7.2.12). Znepřístupněte jednotlivé dokumenty.");
-      if (u.role !== "spravce") return fail("Spis bez dokumentů smí znepřístupnit pouze správce.");
+      if (!E.rbac.hasRole("spravce")) return fail("Spis bez dokumentů smí znepřístupnit pouze správce.");
     }
     e.znepristupneno = { datum: st.today(), duvod: duvod.trim(), uzivatelId: u.id };
     st.log("Znepřístupnění", D.ident(e), "Entita znepřístupněna (důvod: " + duvod.trim() + "). Pro běžné uživatele se jeví jako zničená.");
@@ -298,7 +342,7 @@
   D.vlozDoSpisu = function (docId, spisId) {
     const d = D.doc(docId), s = D.spis(spisId);
     if (!d || !s) return fail("Dokument nebo spis neexistuje.");
-    if (s.stav === "uzavrena") return fail("Do uzavřeného spisu nelze vkládat dokumenty (3.4.6).");
+    if (D.spisUzavren(s)) return fail("Do uzavřeného spisu nelze vkládat dokumenty (3.4.6).");
     if (s.stav === "vyrizena") return fail("Spis je vyřízen. Nejprve zrušte jeho vyřízení.");
     if (s.znepristupneno || d.znepristupneno) return fail("Znepřístupněnou entitu nelze měnit.");
     if (d.stav === "uzavrena" || d.stav === "znicena") return fail("Uzavřený dokument nelze vložit do spisu.");
@@ -317,7 +361,7 @@
     const d = D.doc(docId);
     if (!d || !d.spisId) return fail("Dokument není ve spisu.");
     const s = D.spis(d.spisId);
-    if (s.stav === "uzavrena") return fail("Z uzavřeného spisu nelze vyjímat dokumenty (3.4.6).");
+    if (D.spisUzavren(s)) return fail("Z uzavřeného spisu nelze vyjímat dokumenty (3.4.6).");
     if (s.stav === "vyrizena") return fail("Spis je vyřízen – vyjmutí dokumentu není možné.");
     if (d.stav !== "otevrena") return fail("Vyřízený dokument nelze ze spisu vyjmout.");
     const v = D.vs(s.vsId);
@@ -355,7 +399,7 @@
     if (!v) return fail("Vyberte věcnou skupinu.");
     if (!D.vsLeaf(v)) return fail("Spis lze založit pouze v nejnižší úrovni věcné skupiny.");
     if (v.datumUzavreni) return fail("Věcná skupina je uzavřena – spis v ní nelze založit.");
-    const sp = { id: "s" + U.uid(""), znacka: st.nextSpis(U.year(st.today())), nazev: f.nazev.trim(), vsId: v.id, tsId: null, soucastId: null, dilId: null, stav: "otevrena", zpracovatelId: f.zpracovatelId || st.user().id, uzel: st.user().uzel, datumZalozeni: st.today(), datumVyrizeni: null, datumUzavreni: null, rezimId: null, rokVyrazeni: null, vysledekKonfliktu: null, kriz: [], poznamky: [], klicovaSlova: [], jineOsoby: [], umisteni: "", pristup: null, pozastaveni: null, znepristupneno: null, vyrazeni: null, instrukce: f.instrukce || "", lhutaVyrizeni: f.lhutaVyrizeni || null, posledniZmena: st.today() };
+    const sp = { id: "s" + U.uid(""), jid: st.nextJid(U.year(st.today()), "S"), znacka: st.nextSpis(U.year(st.today())), nazev: f.nazev.trim(), vsId: v.id, tsId: null, soucastId: null, dilId: null, stav: "otevrena", zpracovatelId: f.zpracovatelId || st.user().id, uzel: st.user().uzel, datumZalozeni: st.today(), datumVyrizeni: null, datumUzavreni: null, rezimId: null, rokVyrazeni: null, vysledekKonfliktu: null, kriz: [], poznamky: [], klicovaSlova: [], jineOsoby: [], umisteni: "", pristup: null, pozastaveni: null, znepristupneno: null, vyrazeni: null, instrukce: f.instrukce || "", lhutaVyrizeni: f.lhutaVyrizeni || null, posledniZmena: st.today() };
     if (v.typove) {
       const ts = I().ts[f.tsId];
       if (!ts || ts.vsId !== v.id) return fail("Vyberte typový spis.");
@@ -383,7 +427,8 @@
   D.upravSpis = function (id, patch) {
     const s = D.spis(id);
     if (!s) return fail("Spis neexistuje.");
-    if (s.stav === "uzavrena" || s.znepristupneno) return fail("Uzavřený spis nelze upravovat.");
+    if (D.spisUzavren(s) || s.znepristupneno) return fail("Uzavřený spis nelze upravovat.");
+    if (patch.instrukce != null && String(patch.instrukce).length > 500) return fail("Instrukce nebo komentář může mít nejvýše 500 znaků.", { pole: "instrukce" });
     const zm = [];
     Object.keys(patch).forEach((k) => { if (patch[k] !== s[k]) { zm.push(k + ": „" + (s[k] == null ? "" : s[k]) + "“ → „" + patch[k] + "“"); s[k] = patch[k]; } });
     if (!zm.length) return ok({ beze: true });
@@ -435,6 +480,10 @@
     checks.push(chybiMeta.length || !s.nazev
       ? { st: "err", t: "Chybí povinná metadata", d: "Doplňte věcné shrnutí dokumentů a název spisu." }
       : { st: "ok", t: "Povinná metadata pro předávací balíček jsou úplná", d: "" });
+    const bezHlavni = docs.filter((d) => d.podoba === "digitalni" && !(d.komponenty || []).some((k) => k.typ === "hlavni"));
+    checks.push(bezHlavni.length
+      ? { st: "err", t: "Digitální dokumenty bez hlavní komponenty (" + bezHlavni.length + ")", d: bezHlavni.map((d) => d.cj).join(", ") + ". Připojte soubor hlavní komponenty, jinak dokument nelze uzavřít." }
+      : { st: "ok", t: "Každý digitální dokument má hlavní komponentu", d: "" });
     const analog = docs.filter((d) => d.podoba === "analogova");
     const needU = analog.length && !(s.umisteni && s.umisteni.trim());
     checks.push(analog.length
@@ -465,7 +514,7 @@
       (d.komponenty || []).slice().forEach((k) => {
         if (k.typ !== "puvodni" && !OUT_FMT.test(k.format)) {
           const base = k.nazev.replace(/\.[^.]+$/, "");
-          const nova = { id: "k-" + U.uid(""), nazev: base + ".pdf", format: "PDF/A-2b", verze: (k.verze || 1) + 1, velikost: Math.round(k.velikost * 0.8), typ: "hlavni", schvaleno: true, zajistovaciPrvky: [], text: k.text, hash: U.sha256(base + ":pdfa:" + k.hash), zPuvodni: k.id };
+          const nova = { id: "k-" + U.uid(""), nazev: base + ".pdf", format: "PDF/A-2b", verze: (k.verze || 1) + 1, velikost: Math.round(k.velikost * 0.8), typ: "hlavni", schvaleno: true, zajistovaciPrvky: [], text: k.text, hash: U.sha256(base + ":pdfa:" + k.hash), hashAlgo: "SHA-256", datumZmeny: st.today(), zPuvodni: k.id };
           k.typ = "puvodni";
           d.komponenty.push(nova);
           prevedeno++;
@@ -484,7 +533,7 @@
   D.otevriSpis = function (id, opt) {
     const s = D.spis(id);
     opt = opt || {};
-    if (!s || s.stav !== "uzavrena") return fail("Znovu otevřít lze pouze uzavřený spis.");
+    if (s && (s.stav === "predana" || s.stav === "vespisovne")) return fail("Spis je ve spisovně nebo čeká na převzetí. Nejprve ho vraťte ze spisovny.");
     if (s.pozastaveni) return fail("Spis má pozastavenou skartační operaci.");
     if (s.vyrazeni) return fail("Spis již prošel vyřazením.");
     if (!opt.duvod || opt.duvod.trim().length < 5) return fail("Uveďte důvod znovuotevření.");
@@ -532,12 +581,12 @@
     if (!a || !b) return fail("Vyberte existující spis.");
     if (a.id === b.id) return fail("Spis nelze odkázat sám na sebe.");
     if ((a.kriz || []).some((k) => k.spisId === b.id)) return fail("Odkaz mezi těmito spisy již existuje.");
-    if (a.stav === "uzavrena") return fail("Do uzavřeného spisu nelze přidávat odkazy (3.4.6).");
+    if (D.spisUzavren(a)) return fail("Do uzavřeného spisu nelze přidávat odkazy (3.4.6).");
     if (b.znepristupneno || b.stav === "znicena") return fail("Cílový spis není dostupný.");
     if (b.pozastaveni && typ === "pevny") return fail("Pevný odkaz na spis s pozastavenou skartační operací nelze vytvořit (6.1.15).");
     a.kriz.push({ spisId: b.id, typ, popis: popis || "" });
     b.kriz = b.kriz || [];
-    if (b.stav !== "uzavrena") b.kriz.push({ spisId: a.id, typ, popis: popis || "" });
+    if (!D.spisUzavren(b)) b.kriz.push({ spisId: a.id, typ, popis: popis || "" });
     a.posledniZmena = st.today();
     st.log("Změna metadat", a.znacka, (typ === "pevny" ? "Vytvořen pevný" : "Vytvořen volný") + " křížový odkaz na spis " + b.znacka + (popis ? " (" + popis + ")" : "") + ".");
     st.commit();
@@ -548,10 +597,10 @@
     if (!a || !b) return fail("Spis neexistuje.");
     const k = (a.kriz || []).find((x) => x.spisId === b.id);
     if (!k) return fail("Odkaz neexistuje.");
-    if (a.stav === "uzavrena") return fail("Z uzavřeného spisu nelze odkazy odebírat (3.4.6).");
+    if (D.spisUzavren(a)) return fail("Z uzavřeného spisu nelze odkazy odebírat (3.4.6).");
     if (k.typ === "pevny" && (!duvod || duvod.trim().length < 5)) return fail("Odebrání pevného odkazu vyžaduje důvod.");
     a.kriz = a.kriz.filter((x) => x.spisId !== b.id);
-    if (b.stav !== "uzavrena") b.kriz = (b.kriz || []).filter((x) => x.spisId !== a.id);
+    if (!D.spisUzavren(b)) b.kriz = (b.kriz || []).filter((x) => x.spisId !== a.id);
     st.log("Změna metadat", a.znacka, "Odebrán " + (k.typ === "pevny" ? "pevný" : "volný") + " křížový odkaz na spis " + b.znacka + (duvod ? " (důvod: " + duvod.trim() + ")" : "") + ".");
     st.commit();
     return ok();
@@ -568,13 +617,18 @@
     const analog = f.zpusob === "Listinná zásilka";
     if (analog) { if (!(f.pocetListu >= 1)) errs.push("Zadejte počet listů listinné zásilky."); if (D.DRUHY_ZASILKY.indexOf(f.druhZasilky) < 0) errs.push("Vyberte druh zásilky (např. obyčejná, doporučená)."); }
     else if (!f.komponenty || !f.komponenty.length) errs.push("Připojte alespoň jednu komponentu (soubor).");
+    const casIn = f.casDoruceni ? (/^\d{2}:\d{2}$/.test(f.casDoruceni) ? f.casDoruceni + ":00" : f.casDoruceni) : "";
+    if (casIn && !/^\d{2}:\d{2}:\d{2}$/.test(casIn)) errs.push("Čas doručení zadejte ve tvaru hh:mm:ss.");
+    const odeslIn = f.odeslaniOdesilatelem ? (/T\d{2}:\d{2}$/.test(f.odeslaniOdesilatelem) ? f.odeslaniOdesilatelem + ":00" : f.odeslaniOdesilatelem) : "";
+    if (odeslIn && (isNaN(Date.parse(odeslIn)) || odeslIn.slice(0, 10) > f.datumDoruceni)) errs.push("Odeslání odesílatelem nemůže následovat po datu doručení.");
+    if (String(f.cjOdesilatele || "").length > 100) errs.push("Identifikace dokumentu odesílatele může mít nejvýše 100 znaků.");
     const max = S().nastaveni.maxVelikostMB * 1048576;
     (f.komponenty || []).forEach((k) => {
       if (k.velikost > max) errs.push("Soubor „" + k.nazev + "“ překračuje limit " + S().nastaveni.maxVelikostMB + " MB.");
       if (!D.formatAllowed(k.format)) errs.push("Formát „" + k.format + "“ (soubor „" + k.nazev + "“) není přijímán.");
     });
     let v = null, spis = null;
-    if (f.spisId) { spis = D.spis(f.spisId); if (!spis) errs.push("Spis neexistuje."); else if (spis.stav === "uzavrena" || spis.stav === "vyrizena") errs.push("Do uzavřeného nebo vyřízeného spisu nelze dokument zařadit."); else v = D.vs(spis.vsId); }
+    if (f.spisId) { spis = D.spis(f.spisId); if (!spis) errs.push("Spis neexistuje."); else if (D.spisUzavren(spis) || spis.stav === "vyrizena") errs.push("Do uzavřeného nebo vyřízeného spisu nelze dokument zařadit."); else v = D.vs(spis.vsId); }
     else if (f.vsId) { v = D.vs(f.vsId); if (!v || !D.vsLeaf(v) || v.datumUzavreni) errs.push("Vyberte aktivní věcnou skupinu."); else if (v.typove && !f.noveSpis) errs.push("Do typové věcné skupiny lze dokument zatřídit pouze přes typový spis."); }
     if (errs.length) return { ok: false, error: errs[0], errors: errs };
 
@@ -584,16 +638,18 @@
       id: "d" + U.uid(""), jid: st.nextJid(year), cj: nc.cj, poradi: nc.poradi, vec: f.vec.trim(), smer: "prichozi",
       odesilatelId: odes.id, adresatId: null, jineOsoby: [], stav: "otevrena", vsId: v ? v.id : null, spisId: null, druhId: f.druhId || null,
       zpracovatelId: f.zpracovatelId || st.user().id, prijalId: st.user().id, datumDoruceni: f.datumDoruceni, zpusobDoruceni: f.zpusob,
+      casDoruceni: analog ? null : (casIn || st.nowIso().slice(11, 19)), cjOdesilatele: (f.cjOdesilatele || "").trim() || null, dodaniDS: null, odeslaniOdesilatelem: odeslIn || null,
       datumVytvoreni: null, datumVyrizeni: null, lhutaVyrizeni: f.lhuta || null, datumOdeslani: null, zpusobOdeslani: null,
       podoba: analog ? "analogova" : "digitalni", druhZasilky: analog ? f.druhZasilky : null, pocetListu: analog ? f.pocetListu : 0, pocetPriloh: f.pocetPriloh || 0,
       komponenty: [], instrukce: f.instrukce || "", kriz: [], pozastaveni: null, znepristupneno: null, vyrazeni: null,
       fyzickeUmisteni: analog ? (f.fyzickeUmisteni || "Podatelna – příjmový box") : "", posledniZmena: f.datumDoruceni, puvodniCj: [], pristup: null, klicovaSlova: []
     };
+    if (f.zpusob === "ISDS") { d.dodaniDS = d.datumDoruceni + "T" + d.casDoruceni; if (!d.odeslaniOdesilatelem) d.odeslaniOdesilatelem = d.dodaniDS; }
     let podepsano = 0;
     (f.komponenty || []).forEach((k, i) => {
-      const kk = { id: "k-" + U.uid(""), nazev: k.nazev, format: k.format, verze: 1, velikost: k.velikost, typ: i === 0 || k.hlavni ? "hlavni" : "vedlejsi", schvaleno: false, zajistovaciPrvky: [], text: d.vec, hash: k.hash };
+      const kk = { id: "k-" + U.uid(""), nazev: k.nazev, format: k.format, verze: 1, velikost: k.velikost, typ: i === 0 || k.hlavni ? "hlavni" : "vedlejsi", schvaleno: false, zajistovaciPrvky: [], text: d.vec, hash: k.hash, hashAlgo: "SHA-256", datumZmeny: st.today() };
       if (f.zpusob === "ISDS" && /^PDF/.test(k.format) && !/\.zfo$/i.test(k.nazev)) {
-        kk.zajistovaciPrvky.push({ typ: "Uznávaná elektronická pečeť", poskytovatel: "PostSignum QCA 4", podepisujici: odes.nazev || (odes.jmeno + " " + odes.prijmeni), platnostOd: "2024-02-01", platnostDo: "2026-02-01", vysledek: "platný", overeno: st.nowIso() });
+        kk.zajistovaciPrvky.push(D.novyZP({ podepisujici: odes.nazev || (odes.jmeno + " " + odes.prijmeni) }));
         podepsano++;
       }
       d.komponenty.push(kk);
@@ -623,13 +679,24 @@
     else if (f.datum > st.today()) errs.push("Datum vyhotovení nesmí být v budoucnosti.");
     const zprac = st.userById(f.zpracovatelId || st.user().id);
     if (!zprac) errs.push("Vyberte zpracovatele.");
+    const analog = f.podoba === "analogova";
+    if (f.podoba && f.podoba !== "digitalni" && !analog) errs.push("Neplatná podoba dokumentu.");
+    let pocetListu = 0, pocetPriloh = 0;
+    if (analog) {
+      if ((f.komponenty || []).length) errs.push("Analogový dokument nemá komponenty (soubory).");
+      pocetListu = f.pocetListu == null || f.pocetListu === "" ? 1 : Number(f.pocetListu);
+      pocetPriloh = f.pocetPriloh == null || f.pocetPriloh === "" ? 0 : Number(f.pocetPriloh);
+      if (!Number.isInteger(pocetListu) || pocetListu < 1) errs.push("Počet listů analogového dokumentu musí být celé číslo od 1.");
+      if (!Number.isInteger(pocetPriloh) || pocetPriloh < 0) errs.push("Počet příloh musí být nezáporné celé číslo.");
+      if ((f.fyzickeUmisteni || "").length > 200) errs.push("Fyzické umístění může mít nejvýše 200 znaků.");
+    }
     const max = S().nastaveni.maxVelikostMB * 1048576;
     (f.komponenty || []).forEach((k) => {
       if (k.velikost > max) errs.push("Soubor „" + k.nazev + "“ překračuje limit " + S().nastaveni.maxVelikostMB + " MB.");
       if (!D.formatAllowed(k.format)) errs.push("Formát „" + k.format + "“ (soubor „" + k.nazev + "“) není přijímán.");
     });
     let v = null, spis = null;
-    if (f.spisId) { spis = D.spis(f.spisId); if (!spis) errs.push("Spis neexistuje."); else if (spis.stav === "uzavrena" || spis.stav === "vyrizena" || spis.znepristupneno) errs.push("Do uzavřeného, vyřízeného nebo znepřístupněného spisu nelze dokument zařadit."); else v = D.vs(spis.vsId); }
+    if (f.spisId) { spis = D.spis(f.spisId); if (!spis) errs.push("Spis neexistuje."); else if (D.spisUzavren(spis) || spis.stav === "vyrizena" || spis.znepristupneno) errs.push("Do uzavřeného, vyřízeného nebo znepřístupněného spisu nelze dokument zařadit."); else v = D.vs(spis.vsId); }
     else if (f.vsId) { v = D.vs(f.vsId); if (!v || !D.vsLeaf(v) || v.datumUzavreni) errs.push("Vyberte aktivní věcnou skupinu."); else if (v.typove) errs.push("Do typové věcné skupiny lze dokument zatřídit pouze přes typový spis – vyberte spis."); }
     else errs.push("Vyberte věcnou skupinu nebo spis.");
     if (errs.length) return fail(errs[0], { errors: errs });
@@ -640,13 +707,13 @@
       odesilatelId: null, adresatId: null, jineOsoby: [], stav: "otevrena", vsId: v ? v.id : null, spisId: null, druhId: f.druhId || null,
       zpracovatelId: zprac.id, prijalId: null, datumDoruceni: null, zpusobDoruceni: null,
       datumVytvoreni: f.datum, datumVyrizeni: null, lhutaVyrizeni: f.lhuta || null, datumOdeslani: null, zpusobOdeslani: null,
-      podoba: "digitalni", pocetListu: 0, pocetPriloh: 0,
+      podoba: analog ? "analogova" : "digitalni", pocetListu, pocetPriloh,
       komponenty: [], instrukce: f.instrukce || "", kriz: [], pozastaveni: null, znepristupneno: null, vyrazeni: null,
-      fyzickeUmisteni: "", posledniZmena: f.datum, puvodniCj: [], pristup: null, klicovaSlova: []
+      fyzickeUmisteni: analog ? (f.fyzickeUmisteni || "").trim() : "", posledniZmena: f.datum, puvodniCj: [], pristup: null, klicovaSlova: []
     };
-    (f.komponenty || []).forEach((k, i) => d.komponenty.push({ id: "k-" + U.uid(""), nazev: k.nazev, format: k.format, verze: 1, velikost: k.velikost, typ: i === 0 ? "hlavni" : "vedlejsi", schvaleno: false, zajistovaciPrvky: [], text: d.vec, hash: k.hash }));
+    (f.komponenty || []).forEach((k, i) => d.komponenty.push({ id: "k-" + U.uid(""), nazev: k.nazev, format: k.format, verze: 1, velikost: k.velikost, typ: i === 0 ? "hlavni" : "vedlejsi", schvaleno: false, zajistovaciPrvky: [], text: d.vec, hash: k.hash, hashAlgo: "SHA-256", datumZmeny: st.today() }));
     S().docs.push(d);
-    st.log("Vytvoření dokumentu", d.cj, "Vytvořen vlastní dokument, přiděleno číslo jednací " + d.cj + ", zpracovatel " + zprac.jmeno + ", komponent: " + d.komponenty.length + ".");
+    st.log("Vytvoření dokumentu", d.cj, "Vytvořen vlastní " + (analog ? "analogový" : "digitální") + " dokument, přiděleno číslo jednací " + d.cj + ", zpracovatel " + zprac.jmeno + ", komponent: " + d.komponenty.length + ".");
     st.commit();
     let varovani = null;
     if (spis) { const r = D.vlozDoSpisu(d.id, spis.id); if (!r.ok) varovani = r.error; }
@@ -670,7 +737,7 @@
   function kwWhy(e) {
     if (!e) return "Entita neexistuje.";
     if (e.znepristupneno || e.stav === "znicena" || e.stav === "prenesena") return "Vyřazenou nebo znepřístupněnou entitu nelze měnit.";
-    if (e.stav === "uzavrena") return "Metadata uzavřené entity jsou zafixována.";
+    if (D.kindOf(e) === "spis" ? D.spisUzavren(e) : e.stav === "uzavrena") return "Metadata uzavřené entity jsou zafixována.";
     return "";
   }
   /* text: jedno nebo více slov oddělených čárkou či středníkem */

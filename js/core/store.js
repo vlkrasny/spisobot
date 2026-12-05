@@ -22,7 +22,7 @@
     loadUi();
     let st = null;
     try { st = JSON.parse(localStorage.getItem(KEY)); } catch (e) { st = null; }
-    if (!st || st.v !== 8 || !st.users) st = E.seed.build();
+    if (!st || st.v !== 13 || !st.users) st = E.seed.build();
     store.state = st;
     if (st.clock.offset === undefined) st.clock.offset = U.parse(E.seed.NOW).getTime() - Date.now();
     store.reindex();
@@ -74,7 +74,7 @@
   };
   store.userById = (id) => store.idx.users[id];
   store.userName = (id) => (store.idx.users[id] ? store.idx.users[id].jmeno : id || "–");
-  store.ROLE_NAMES = { zpracovatel: "Zpracovatel", podatelna: "Podatelna", spravce: "Správce spisové služby", posuzovatel: "Posuzovatel skartační operace" };
+  store.ROLE_NAMES = { zpracovatel: "Zpracovatel", podatelna: "Podatelna", spravce: "Správce spisové služby", posuzovatel: "Posuzovatel skartační operace", pracovnik_spisovny: "Pracovník spisovny" };
   store.roleName = (r) => store.ROLE_NAMES[r] || r;
 
   /* ---------- transakční protokol (jen přidávání, řetězení hash) ---------- */
@@ -115,9 +115,9 @@
     const n = store.state.counters.sub++;
     return "SUB-" + year + "-" + U.pad(n, 5);
   };
-  store.nextJid = function (year) {
+  store.nextJid = function (year, pref) {
     const n = (store.state.counters.jid = (store.state.counters.jid || 995100) + 3 + Math.floor(Math.random() * 11));
-    return "ESSL-" + year + "-" + n;
+    return "ESSL-" + (pref ? pref + "-" : "") + year + "-" + n;
   };
 })(window.ESSL = window.ESSL || {});
 

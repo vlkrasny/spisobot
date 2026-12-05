@@ -162,12 +162,20 @@
   UI.docLink = (d) => h("a", { class: "id", href: "#/dokumenty/" + d.id, onclick: UI.stackedClick("dokumenty", d.id) }, d.cj);
   UI.spisLink = (s) => h("a", { class: "id", href: "#/spisy/" + s.id, onclick: UI.stackedClick("spisy", s.id) }, s.znacka);
 
-  const STAV = { otevrena: ["b-open", "Otevřený"], vyrizena: ["b-done", "Vyřízený"], uzavrena: ["b-closed", "Uzavřený"], znicena: ["b-destroyed", "Zničený"], prenesena: ["b-destroyed", "Předaný archivu"] };
+  const STAV = { otevrena: ["b-open", "Otevřený"], vyrizena: ["b-done", "Vyřízený"], uzavrena: ["b-closed", "Uzavřený"], predana: ["b-warn", "Předán do spisovny"], vespisovne: ["b-primary", "Ve spisovně"], znicena: ["b-destroyed", "Zničený"], prenesena: ["b-destroyed", "Předaný archivu"] };
   UI.stavBadge = function (e) {
     if (E.rbac.hidden(e)) return h("span", { class: "badge b-destroyed" }, "Zničený");
     const s = STAV[e.stav] || ["b-closed", e.stav];
     return h("span", { class: "badge " + s[0] }, s[1]);
   };
+  /* Druh dokumentu: doručený (příchozí) × vlastní (vzniká v úřadu, včetně odchozích zásilek). */
+  UI.druhDokumentu = (d) => (d.smer === "prichozi" ? "dorucene" : "vlastni");
+  UI.druhBadge = function (d) {
+    if (E.rbac.hidden(d)) return h("span", { class: "badge b-closed plain" }, "–");
+    const dor = d.smer === "prichozi";
+    return h("span", { class: "badge plain " + (dor ? "b-druh-dor" : "b-druh-vl"), title: dor ? "Doručený dokument (přijatý od odesílatele)" : d.smer === "odchozi" ? "Vlastní dokument vypravený adresátovi (odchozí)" : "Vlastní dokument (vznikl v úřadu)" }, ic(dor ? "inbox" : "fileText"), dor ? "Doručený" : d.smer === "odchozi" ? "Vlastní · odchozí" : "Vlastní");
+  };
+  UI.podobaBadge = (d) => h("span", { class: "chip", title: d.podoba === "analogova" ? "Listinný dokument bez komponent (souborů)" : "Elektronický dokument s komponentami (soubory)" }, d.podoba === "analogova" ? "Analogový" : "Digitální");
   UI.extraBadges = function (e) {
     const out = [];
     if (e.znepristupneno && E.rbac.hidden(e) === false) out.push(h("span", { class: "badge b-danger", title: "Znepřístupněno: " + e.znepristupneno.duvod }, "Znepřístupněno"));

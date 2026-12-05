@@ -9,7 +9,8 @@
     { id: "zpracovatel", nazev: "Zpracovatel", popis: "Vyřizování dokumentů a spisů v uzlu" },
     { id: "podatelna", nazev: "Podatelna", popis: "Příjem, evidence a rozdělování zásilek" },
     { id: "spravce", nazev: "Správce spisové služby", popis: "Konfigurace spisového plánu a uzlů" },
-    { id: "posuzovatel", nazev: "Posuzovatel skartační operace", popis: "Schvalování skartačních návrhů a výběru" }
+    { id: "posuzovatel", nazev: "Posuzovatel skartační operace", popis: "Schvalování skartačních návrhů a výběru" },
+    { id: "pracovnik_spisovny", nazev: "Pracovník spisovny", popis: "Přebírání spisů do spisovny a jejich fyzické umístění" }
   ];
   const ROLE_IDS = D.ROLES.map((r) => r.id);
   const guard = () => (R.can("admin.manage") ? null : fail(R.denyReason("admin.manage")));
@@ -92,7 +93,7 @@
       for (const r of ztracene) {
         if (!S().users.some((x) => x.id !== id && D.uzivatelAktivni(x) && rolesOf(x).indexOf(r) >= 0)) return fail("Roli „" + st.roleName(r) + "“ musí mít v systému alespoň jeden aktivní uživatel.");
       }
-      if (u.id === st.user().id && roles.indexOf(st.ui.role) < 0 && stare.indexOf(st.ui.role) >= 0 && st.ui.role === "spravce") return fail("Nemůžete si odebrat roli Správce spisové služby, pod kterou právě pracujete.");
+      if (u.id === st.user().id && E.rbac.hasRole("spravce") && stare.indexOf("spravce") >= 0 && roles.indexOf("spravce") < 0) return fail("Nemůžete si odebrat roli Správce spisové služby, pod kterou právě pracujete.");
     }
     if (stare.join() === roles.join()) return ok({ beze_zmeny: true });
     u.roles = roles;

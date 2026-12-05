@@ -58,7 +58,7 @@
     R.menu().forEach((m) => shell.nav.appendChild(h("a", { href: m.path, "aria-current": m.id === activeId ? "page" : null }, ic(m.icon), h("span", null, m.label))));
     const u = st.user();
     U.$("#user-name", document).textContent = u.jmeno;
-    U.$("#user-role", document).textContent = st.roleName(u.role) + " · " + u.uzel;
+    const rs = R.roles(); U.$("#user-role", document).textContent = (rs.length >= 5 ? "Všechny role" : rs.map((r) => st.roleName(r)).join(", ")) + " · " + u.uzel;
   }
 
   function drawCrumbs(items) {
@@ -89,14 +89,14 @@
 
   /* ---------- vykreslení stránky ---------- */
   function forbidden(id) {
-    const key = id + "|" + st.ui.role;
+    const key = id + "|" + R.roles().join(",");
     if (lastBlocked !== key) {
       lastBlocked = key;
-      st.log("Přístup", TITLES[id] || id, "Pokus o otevření obrazovky „" + (TITLES[id] || id) + "“ bez oprávnění role " + st.roleName(st.ui.role) + ".", "Blokováno");
+      st.log("Přístup", TITLES[id] || id, "Pokus o otevření obrazovky „" + (TITLES[id] || id) + "“ bez oprávnění rolí " + R.roles().map((r) => st.roleName(r)).join(", ") + ".", "Blokováno");
       st.commit();
     }
     return h("div", { class: "page" }, UI.pageHead({ title: "Nedostatečná oprávnění", eyebrow: "Přístup odepřen", icon: "ban" }),
-      UI.banner("danger", "Tuto obrazovku nemůžete v roli „" + st.roleName(st.ui.role) + "“ otevřít.", "Pokus byl zapsán do transakčního protokolu. Vraťte se na přehled nebo požádejte správce o přidělení příslušné role.", h("a", { class: "btn btn-secondary", href: "#/prehled" }, "Přejít na přehled")));
+      UI.banner("danger", "Tuto obrazovku nemůžete v aktuálních rolích („" + R.roles().map((r) => st.roleName(r)).join(", ") + "“) otevřít.", "Pokus byl zapsán do transakčního protokolu. Vraťte se na přehled nebo požádejte správce o přidělení příslušné role.", h("a", { class: "btn btn-secondary", href: "#/prehled" }, "Přejít na přehled")));
   }
 
   function render(force) {

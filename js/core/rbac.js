@@ -24,7 +24,8 @@
     zpracovatel: ["prehled", "dokumenty", "spisy", "prijem", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"],
     podatelna: ["prehled", "dokumenty", "spisy", "prijem", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"],
     spravce: ["prehled", "dokumenty", "spisy", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"],
-    posuzovatel: ["prehled", "dokumenty", "spisy", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"]
+    posuzovatel: ["prehled", "dokumenty", "spisy", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "protokol", "administrace"],
+    pracovnik_spisovny: ["prehled", "dokumenty", "spisy", "vypravna", "denik", "plan", "vyhledavani", "spisovna", "skartace", "rejstrik", "administrace"]
   };
 
   const ACTIONS = {
@@ -33,18 +34,24 @@
     "vypravna.manage": ["zpracovatel", "podatelna"],
     "spis.create": ["zpracovatel", "spravce"],
     "spis.edit": ["zpracovatel", "spravce"],
+    "spis.predat": ["zpracovatel", "spravce"],
+    "spis.prevzit": ["pracovnik_spisovny"],
+    "spis.vratit": ["pracovnik_spisovny"],
     "plan.edit": ["spravce"],
     "rejstrik.create": ["zpracovatel", "podatelna", "spravce"],
     "rejstrik.merge": ["podatelna", "spravce"],
     "rejstrik.destroy": ["spravce"],
     "skartace.manage": ["posuzovatel"],
-    "skartace.view": ["zpracovatel", "podatelna", "spravce", "posuzovatel"],
+    "skartace.view": ["zpracovatel", "podatelna", "spravce", "posuzovatel", "pracovnik_spisovny"],
     "admin.manage": ["spravce"],
     "protokol.view": ["spravce", "posuzovatel"],
     "znepristupnit.zpristupnit": ["posuzovatel"]
   };
 
   const DENY = {
+    "spis.predat": "Spis do spisovny předává zpracovatel spisu nebo správce spisové služby.",
+    "spis.prevzit": "Spis ve spisovně přebírá pouze pracovník spisovny.",
+    "spis.vratit": "Spis ze spisovny vrací pouze pracovník spisovny.",
     "plan.edit": "Spisový a skartační plán spravuje pouze Správce spisové služby.",
     "skartace.manage": "Skartační operace smí provádět pouze role Posuzovatel skartační operace.",
     "admin.manage": "Administraci systému smí provádět pouze Správce spisové služby.",
@@ -57,24 +64,33 @@
   };
 
   R.role = () => st.ui.role;
-  R.menu = () => R.MENU.filter((m) => ROLE_MENU[st.ui.role].indexOf(m.id) >= 0);
-  R.canRoute = (id) => ROLE_MENU[st.ui.role].indexOf(id) >= 0;
-  R.can = (action) => (ACTIONS[action] || []).indexOf(st.ui.role) >= 0;
+  /* Účinné role: ostatní uživatelé pracují vždy v jedné roli (st.ui.role). Uživatel s příznakem souhrnRoli
+     (Ing. Petra Novotná) má oprávnění sečtená ze všech přidělených rolí. */
+  R.roles = () => {
+    const u = st.user();
+    if (!u || !u.souhrnRoli) return [st.ui.role];
+    const rs = u.roles || [u.role];
+    return rs.indexOf(st.ui.role) >= 0 ? rs : rs.concat([st.ui.role]);
+  };
+  R.hasRole = (r) => R.roles().indexOf(r) >= 0;
+  R.menu = () => R.MENU.filter((m) => R.canRoute(m.id));
+  R.canRoute = (id) => R.roles().some((r) => (ROLE_MENU[r] || []).indexOf(id) >= 0);
+  R.can = (action) => R.roles().some((r) => (ACTIONS[action] || []).indexOf(r) >= 0);
   R.denyReason = (action) => DENY[action] || "Pro tuto akci nemáte v aktuální roli oprávnění.";
 
   /* Vlastník: zpracovatel dokumentu/spisu, případně správce. */
-  R.isOwner = (e) => !!e && (e.zpracovatelId === st.user().id || st.ui.role === "spravce");
+  R.isOwner = (e) => !!e && (e.zpracovatelId === st.user().id || R.hasRole("spravce"));
 
   /* Úroveň přístupu k entitě (5.1.2): "plny" | "identifikace" */
   R.access = function (e) {
     if (!e || !e.pristup || e.pristup.rezim !== "omezeny") return "plny";
     const u = st.user();
-    if (u.role === "posuzovatel") return "plny";
+    if (R.hasRole("posuzovatel")) return "plny";
     return (e.pristup.povoleno || []).indexOf(u.id) >= 0 || e.zpracovatelId === u.id ? "plny" : "identifikace";
   };
   R.hidden = function (e) {
     // znepřístupněná entita se uživatelům jeví jako zničená (7.2.14)
-    return !!(e && e.znepristupneno) && st.ui.role !== "posuzovatel";
+    return !!(e && e.znepristupneno) && !R.hasRole("posuzovatel");
   };
 })(window.ESSL = window.ESSL || {});
 

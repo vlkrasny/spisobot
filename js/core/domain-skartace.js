@@ -16,7 +16,7 @@
     D.rizeniBezi().forEach((rz) => rz.polozky.forEach((p) => { if (!p.mimo) vlozene.set(p.key, rz.id); }));
     const rows = [];
     const add = (kind, e) => {
-      if (e.stav !== "uzavrena" || e.znepristupneno || e.vyrazeni) return;
+      if ((kind === "spis" ? e.stav !== "vespisovne" : e.stav !== "uzavrena") || e.znepristupneno || e.vyrazeni) return;
       const items = kind === "spis" ? D.conflictOf(e) : null;
       let rok, label;
       if (items) {
@@ -36,13 +36,13 @@
       rows.push({ key, kind, e, rizeniId: vlozene.get(key) || null, ident: D.ident(e), nazev: kind === "spis" ? e.nazev : e.vec, label, rok, lhutaDo: (rok - 1) + "-12-31", stav, items, konfliktText: items ? "Konflikt režimu " + items.map((i) => i.r.znak).filter((v, i, a) => a.indexOf(v) === i).join(" vs. ") : "", pristup: E.rbac.access(e) });
     };
     S().spisy.forEach((s) => add("spis", s));
-    S().docs.forEach((d) => { if (!d.spisId) add("dokument", d); });
+    /* Dokument se samostatně neuzavírá, takže kandidátem je vždy jen spis (dokumenty jdou s ním). */
     return rows.sort((a, b) => a.rok - b.rok || U.collator.compare(a.ident, b.ident));
   };
 
   D.cekajiciNaUdalost = function () {
     const out = [];
-    S().spisy.forEach((s) => { if (s.stav === "uzavrena" && !s.vyrazeni && !s.znepristupneno) { const r = D.rezim(s.rezimId); if (r && r.externi && !s.externiUdalost && !s.vysledekKonfliktu) out.push({ key: "s:" + s.id, kind: "spis", e: s, rezim: r }); } });
+    S().spisy.forEach((s) => { if (D.spisUzavren(s) && !s.vyrazeni && !s.znepristupneno) { const r = D.rezim(s.rezimId); if (r && r.externi && !s.externiUdalost && !s.vysledekKonfliktu) out.push({ key: "s:" + s.id, kind: "spis", e: s, rezim: r }); } });
     return out;
   };
 
@@ -195,13 +195,26 @@
       st.commit();
       return ok({ chyba: true, popis: r.chyba.popis });
     }
-    const out = polozky.map((p) => {
-      const e = D.byKey(p.key);
-      const id = PREFIX + "-" + typ + "-" + U.year(st.today()) + "-" + nextNo(typ === "SR" ? "sr" : "pr");
-      const base = { id, key: p.key, ident: D.ident(e), label: typ === "SR" ? D.LABEL_SR : D.LABEL_PR, ts: st.nowIso() };
-      if (typ === "SR") return Object.assign(base, { fileSec: false, komponent: pocetKomponent(e), velikost: 14000 + (parseInt(U.sha256(id).slice(0, 4), 16) % 9000), hash: U.sha256("SR|" + r.id + "|" + p.key + "|" + D.ident(e)) });
-      return Object.assign(base, { fileSec: true, komponent: pocetKomponent(e), velikost: velikost(e), hash: U.sha256("PR|" + r.id + "|" + p.key + "|" + velikost(e)) });
-    });
+    const cnt = S().counters, zaloha = { sr: cnt.sr, pr: cnt.pr };
+    let out;
+    try {
+      out = polozky.map((p) => {
+        const e = D.byKey(p.key);
+        const id = PREFIX + "-" + typ + "-" + U.year(st.today()) + "-" + nextNo(typ === "SR" ? "sr" : "pr");
+        const ts = st.nowIso();
+        const base = { id, key: p.key, ident: D.ident(e), label: typ === "SR" ? D.LABEL_SR : D.LABEL_PR, ts };
+        if (!E.sip) return Object.assign(base, typ === "SR" ? { fileSec: false, komponent: pocetKomponent(e), velikost: 0, hash: "" } : { fileSec: true, komponent: pocetKomponent(e), velikost: velikost(e), hash: "" });
+        const b = E.sip.build(r, p, typ, id, ts);
+        return Object.assign(base, { fileSec: typ === "PR", komponent: b.komponent, velikost: typ === "SR" ? b.velikostMets : b.velikostSouboru, velikostMets: b.velikostMets, hash: b.hash, sip: { mets: b.mets, soubory: b.soubory } });
+      });
+    } catch (ex) {
+      cnt.sr = zaloha.sr; cnt.pr = zaloha.pr;
+      r.chyba = { z: prechod, ts: st.nowIso(), popis: "Generování SIP selhalo: " + (ex && ex.message ? ex.message : ex) };
+      hist(r, "Generování SIP: " + r.chyba.popis, { chyba: true });
+      st.log("Skartace", r.id, "Chyba generování SIP ve stavu " + prechod + ": " + r.chyba.popis, "Chyba");
+      st.commit();
+      return ok({ chyba: true, popis: r.chyba.popis });
+    }
     if (typ === "SR") r.balicky = out; else r.predavaci = out;
     r.stav = cil;
     hist(r, "Generování SIP: " + out.length + "/" + out.length + " dokončeno (" + out.slice(0, 3).map((b) => b.id).join(", ") + (out.length > 3 ? ", …" : "") + ").");
@@ -275,9 +288,10 @@
       const targets = kind === "spis" ? [e].concat(D.docsOf(e.id)) : [e];
       const predat = p.operace === "vybrat za archiválii";
       targets.forEach((t) => {
-        t.komponenty = t.komponenty ? [] : t.komponenty;
+        /* Zničení: v systému zůstává hlavička komponenty s datem zničení (příloha č. 8 VMV 85/2024); předání archivu: komponenty se odstraní. */
+        t.komponenty = t.komponenty ? (predat ? [] : t.komponenty.map((k) => ({ id: k.id, nazev: k.nazev, format: k.format, verze: k.verze, velikost: k.velikost, typ: k.typ, schvaleno: !!k.schvaleno, zajistovaciPrvky: [], text: "", hash: k.hash, hashAlgo: k.hashAlgo || "SHA-256", datumZmeny: k.datumZmeny || null, datumZniceni: st.today() }))) : t.komponenty;
         t.stav = predat ? "prenesena" : "znicena";
-        t.vyrazeni = { datum: st.today(), duvod: "Skartační řízení " + r.id + (r.archivId ? " (identifikátor archivu " + r.archivId + ")" : "") + ", operace „" + p.operace + "“", operace: p.operace, idDA: predat ? p.idDA : null, skartacniRizeniId: r.archivId || null, navrhId: r.id };
+        t.vyrazeni = { datum: st.today(), duvod: "Skartační řízení " + r.id + (r.archivId ? " (identifikátor archivu " + r.archivId + ")" : "") + ", operace „" + p.operace + "“", operace: p.operace, idDA: predat ? p.idDA : null, skartacniRizeniId: r.archivId || null, prejimkaId: predat ? (r.prejimkaId || null) : null, navrhId: r.id };
       });
       if (predat) predano++; else zniceno++;
       st.log("Skartace", D.ident(e), (predat ? "Entita předána archivu (" + p.idDA + "), v systému zůstává hlavička metadat." : "Entita zničena, v systému zůstává pouze hlavička metadat (7.2.9).") + (kind === "spis" ? " Dotčeno dokumentů: " + (targets.length - 1) + "." : ""));
@@ -293,36 +307,51 @@
     if (r.chyba) return fail("Řízení je ve stavu Chyba. Nejprve se vraťte po chybě generování.");
     if (r.stav !== 3 && r.stav !== 6) return fail("Seznam lze vložit pouze ve stavech 3 a 6 (aktuální stav je " + r.stav + ").");
     const mode = r.stav === 3 ? "rozhodnuti" : "prejimka";
-    const lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (!lines.length) return fail("Seznam je prázdný.");
+    const txt = String(text || "").trim();
+    let polozkyVstupu;
+    const jeXml = txt.charAt(0) === "<";
+    if (jeXml) {
+      if (!E.sip) return fail("Zpracování XML seznamu není dostupné.");
+      const px = E.sip.parseSeznam(txt);
+      if (!px.ok) return fail("Seznam byl odmítnut: " + px.error);
+      polozkyVstupu = px.entity;
+      h = Object.assign({}, h, { identifikatorArchivu: px.hlavicka.identifikatorArchivu || h.identifikatorArchivu, skartacniRizeniId: px.hlavicka.skartacniRizeniId || h.skartacniRizeniId, prejimkaId: px.hlavicka.prejimkaId || h.prejimkaId });
+    } else {
+      const lines = txt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (!lines.length) return fail("Seznam je prázdný.");
+      polozkyVstupu = lines.map((line) => { const parts = line.split(/[;\t]/).map((x) => x.trim()); return { ident: parts[0], hodnota: parts.slice(1).join(";").trim(), typ: null, zdroj: null }; });
+    }
     const staged = [], ignorovano = [], chyby = [], seen = new Set();
     let znamych = 0;
-    lines.forEach((line) => {
-      const parts = line.split(/[;\t]/).map((x) => x.trim());
-      const ident = parts[0];
-      const hodnota = parts.slice(1).join(";").trim();
-      const e = (ident && (st.idx.spisByZnacka[ident] || st.idx.dokByCj[ident])) || null;
+    const najdi = (ident) => (ident && (st.idx.spisByZnacka[ident] || st.idx.dokByCj[ident] || S().spisy.find((x) => x.jid === ident) || S().docs.find((x) => x.jid === ident))) || null;
+    polozkyVstupu.forEach((vstup) => {
+      const ident = vstup.ident;
+      const hodnota = vstup.hodnota;
+      const e = najdi(ident);
       const p = e && r.polozky.find((x) => x.key === D.keyOf(D.kindOf(e), e));
       if (!p) { ignorovano.push(ident + " – entita není v tomto řízení"); return; }
       if (p.mimo) { ignorovano.push(ident + " – entita byla z řízení vyřazena (" + (p.mimo === "prohlidka" ? "předložena k výběru" : "vyřazena z výběru") + ")"); return; }
       znamych++;
       if (seen.has(p.key)) { chyby.push(ident + ": entita je v seznamu více než jednou."); return; }
       seen.add(p.key);
+      if (vstup.zdroj !== null && vstup.zdroj !== E.sip.ZDROJ) { chyby.push(ident + ": zdroj identifikátoru „" + vstup.zdroj + "“ neodpovídá zdroji v balíčku („" + E.sip.ZDROJ + "“)."); return; }
       if (mode === "rozhodnuti") {
+        if (vstup.typ === "da") { chyby.push(ident + ": chybí Operace (entita obsahuje IdentifikatorDA)."); return; }
         if (!hodnota) { chyby.push(ident + ": chybí Operace."); return; }
         const op = normOp(hodnota);
         if (!op) { chyby.push(ident + ": neplatná Operace „" + hodnota + "“ (platné: " + D.OPERACE.join(", ") + ")."); return; }
         staged.push({ p, e, op });
       } else {
+        if (vstup.typ === "op") { chyby.push(ident + ": potvrzení přejímky nesmí obsahovat Operaci, pouze IdentifikatorDA."); return; }
         if (!hodnota) { chyby.push(ident + ": chybí IdentifikatorDA."); return; }
-        if (normOp(hodnota)) { chyby.push(ident + ": potvrzení přejímky nesmí obsahovat Operaci, pouze IdentifikatorDA."); return; }
+        if (vstup.typ !== "da" && normOp(hodnota)) { chyby.push(ident + ": potvrzení přejímky nesmí obsahovat Operaci, pouze IdentifikatorDA."); return; }
         if (p.operace !== "vybrat za archiválii") { chyby.push(ident + ": entita nebyla vybrána za archiválii, IdentifikatorDA k ní nelze přijmout."); return; }
         staged.push({ p, e, da: hodnota });
       }
     });
     if (!znamych) return fail("Seznam neobsahuje žádnou entitu z tohoto řízení, byl odmítnut.", { ignorovano });
     if (chyby.length) return fail("Seznam byl odmítnut (chyb: " + chyby.length + "). Opravte jej a vložte znovu.", { chyby, ignorovano });
-    const zaznam = { ts: st.nowIso(), uzivatelId: st.user().id, typ: mode, identifikatorArchivu: (h.identifikatorArchivu || "").trim(), identifikatorSkartacnihoRizeni: (h.skartacniRizeniId || "").trim(), identifikatorPrejimky: (h.prejimkaId || "").trim(), entit: staged.length, ignorovano: ignorovano.length, odovodneni: (h.odovodneni || "").trim() };
+    const zaznam = { ts: st.nowIso(), uzivatelId: st.user().id, typ: mode, format: jeXml ? "XML" : "text", identifikatorArchivu: (h.identifikatorArchivu || "").trim(), identifikatorSkartacnihoRizeni: (h.skartacniRizeniId || "").trim(), identifikatorPrejimky: (h.prejimkaId || "").trim(), entit: staged.length, ignorovano: ignorovano.length, odovodneni: (h.odovodneni || "").trim() };
     r.seznamy = (r.seznamy || []).concat([zaznam]);
     let noveStav = r.stav;
     if (mode === "rozhodnuti") {
@@ -351,6 +380,26 @@
     st.commit();
     const chybi = mode === "rozhodnuti" ? r.polozky.filter((p) => !p.mimo && !p.operace).length : aktivni(r).filter((p) => p.operace === "vybrat za archiválii" && !p.idDA).length;
     return ok({ prijato: staged.length, ignorovano, noveStav, chybi, mode });
+  };
+
+  /* Ukázkový (fiktivní) seznam od archivu ve formátu XML (nsesss:Seznam, příloha č. 4 VMV 85/2024). Simuluje archiv. ops: { klíč entity: operace }. */
+  D.generujSeznam = function (rid, ops) {
+    if (!E.rbac.can("skartace.manage")) return fail(E.rbac.denyReason("skartace.manage"));
+    const r = D.rizeni(rid); if (!r) return fail("Skartační řízení neexistuje.");
+    if (r.chyba) return fail("Řízení je ve stavu Chyba.");
+    if (r.stav !== 3 && r.stav !== 6) return fail("Seznam lze vygenerovat pouze ve stavech 3 a 6 (aktuální stav je " + r.stav + ").");
+    if (!E.sip) return fail("Generování XML seznamu není dostupné.");
+    const mode = r.stav === 3 ? "rozhodnuti" : "prejimka";
+    for (const k of Object.keys(ops || {})) if (D.OPERACE.indexOf(ops[k]) < 0) return fail("Neplatná operace „" + ops[k] + "“ (platné: " + D.OPERACE.join(", ") + ").");
+    try {
+      const x = E.sip.seznamXml(r, mode, ops || {}, { identifikatorArchivu: r.seznamy && r.seznamy.length ? r.seznamy[r.seznamy.length - 1].identifikatorArchivu : "", skartacniRizeniId: r.archivId || "", prejimkaId: r.prejimkaId || "" });
+      return ok({ xml: x.xml, entit: x.entit, mode, hlavicka: x.attrs });
+    } catch (ex) { return fail("Seznam se nepodařilo vygenerovat: " + (ex && ex.message ? ex.message : ex)); }
+  };
+  /* Navrhovaná (výchozí) rozhodnutí pro generování ukázkového seznamu. */
+  D.vychoziOperace = function (rid) {
+    const r = D.rizeni(rid); if (!r) return [];
+    return aktivni(r).map((p) => { const e = D.byKey(p.key); return { key: p.key, ident: D.ident(e), nazev: D.kindOf(e) === "spis" ? e.nazev : e.vec, znak: znakOf(e), operace: znakOf(e) === "S" ? "zničit" : "vybrat za archiválii" }; });
   };
 
   /* Ukázkový (fiktivní) seznam pro demonstraci. */

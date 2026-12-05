@@ -85,8 +85,8 @@
     v.datumUzavreni = U.addDays(st.today(), -1);
     S().vs.push(nova);
     let presun = 0;
-    S().spisy.forEach((s) => { if (s.vsId === v.id && s.stav !== "uzavrena") { s.vsId = nova.id; s.rezimId = novyRezimId; presun++; } });
-    S().docs.forEach((d) => { if (d.vsId === v.id && d.stav !== "uzavrena" && d.stav !== "znicena" && !(d.spisId && D.spis(d.spisId).stav === "uzavrena")) { d.vsId = nova.id; } });
+    S().spisy.forEach((s) => { if (s.vsId === v.id && !D.spisUzavren(s)) { s.vsId = nova.id; s.rezimId = novyRezimId; presun++; } });
+    S().docs.forEach((d) => { if (d.vsId === v.id && d.stav !== "uzavrena" && d.stav !== "znicena" && !(d.spisId && D.spisUzavren(D.spis(d.spisId)))) { d.vsId = nova.id; } });
     st.log("Konfigurace", "Spisový plán", "Změna skartačního režimu věcné skupiny " + v.znak + " z " + D.rezimLabel(D.rezim(v.rezimId)) + " na " + D.rezimLabel(r) + ": původní věcná skupina uzavřena, vytvořena nová, přesunuto otevřených spisů: " + presun + ".");
     st.commit();
     return ok({ vs: nova, presun });
@@ -96,7 +96,7 @@
     const v = D.vs(id);
     if (!v || v.datumUzavreni) return fail("Věcná skupina neexistuje nebo je již uzavřena.");
     if (D.vsChildren(id).some((c) => !c.datumUzavreni)) return fail("Věcná skupina má aktivní podskupiny. Uzavřete nejprve je.");
-    const otevrene = S().spisy.filter((s) => s.vsId === id && s.stav !== "uzavrena" && s.stav !== "znicena");
+    const otevrene = S().spisy.filter((s) => s.vsId === id && !D.spisUzavren(s) && s.stav !== "znicena");
     const volneDoc = S().docs.filter((d) => d.vsId === id && !d.spisId && (d.stav === "otevrena" || d.stav === "vyrizena"));
     if ((otevrene.length || volneDoc.length)) {
       const cil = D.vs(cilId);
